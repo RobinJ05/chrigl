@@ -22,6 +22,16 @@ xcodebuild -scheme chrigl -configuration Debug -destination 'platform=macOS' bui
 open ~/Library/Developer/Xcode/DerivedData/chrigl-*/Build/Products/Debug/chrigl.app
 ```
 
+## Known console messages
+
+When running from Xcode, macOS may log lines such as
+`connection to service named com.apple.linkd.autoShortcut` and
+`Error registering app with intents framework`. At launch, AppKit tries to
+register every app with App Intents; the App Sandbox denies that XPC connection
+for apps without App Intents support, and chrigl doesn't use App Intents. These
+are harmless system diagnostics, not launcher errors. Don't add a sandbox
+exception for that service.
+
 ## Status
 
 Early scaffold. The spec lives in [SPEC.md](SPEC.md); contributor and agent notes live in [AGENTS.md](AGENTS.md).

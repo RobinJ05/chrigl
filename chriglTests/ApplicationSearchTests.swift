@@ -1,0 +1,170 @@
+import XCTest
+@testable import chrigl
+
+final class ApplicationSearchTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testExactNameBeatsPrefix() {
+        let snapshot = ApplicationSnapshot(applications: [
+            ApplicationTestSupport.makeRecord("Safari Technology Preview"),
+            ApplicationTestSupport.makeRecord("Safari"),
+            ApplicationTestSupport.makeRecord("Google Chrome"),
+        ])
+
+        let results = snapshot.search("safari", now: now)
+
+        XCTAssertEqual(results.first?.displayName, "Safari")
+        XCTAssertEqual(results.map(\.displayName), ["Safari", "Safari Technology Preview"])
+    }
+
+    func testPrefixMatch() {
+        let snapshot = ApplicationSnapshot(applications: [
+            ApplicationTestSupport.makeRecord("Safari"),
+            ApplicationTestSupport.makeRecord("Google Chrome"),
+        ])
+
+        XCTAssertEqual(snapshot.search("chr", now: now).first?.displayName, "Google Chrome")
+        XCTAssertEqual(snapshot.search("saf", now: now).first?.displayName, "Safari")
+    }
+
+    func testInitialsMatchApplicationsWithSeveralWords() {
+        let visualStudioCode = ApplicationTestSupport.makeRecord(
+            "Visual Studio Code",
+            aliases: ["Visual Studio Code", "Code"]
+        )
+        let snapshot = ApplicationSnapshot(applications: [visualStudioCode])
+
+        XCTAssertEqual(snapshot.search("vsc", now: now).map(\.displayName), ["Visual Studio Code"])
+        XCTAssertEqual(snapshot.search("vs code", now: now).map(\.displayName), ["Visual Studio Code"])
+        XCTAssertEqual(snapshot.search("vscode", now: now).map(\.displayName), ["Visual Studio Code"])
+    }
+
+    func testSearchFindsAliases() {
+        let visualStudioCode = ApplicationTestSupport.makeRecord(
+            "Visual Studio Code",
+            aliases: ["Visual Studio Code", "Code"]
+        )
+        let snapshot = ApplicationSnapshot(applications: [visualStudioCode])
+
+        XCTAssertEqual(snapshot.search("code", now: now).first?.displayName, "Visual Studio Code")
+    }
+
+    func testCaseAndDiacriticFolding() {
+        let editor = ApplicationTestSupport.makeRecord("Éditeur")
+        let snapshot = ApplicationSnapshot(applications: [editor])
+
+        XCTAssertEqual(snapshot.search("editeur", now: now).first?.displayName, "Éditeur")
+        XCTAssertEqual(snapshot.search("ÉDITEUR", now: now).first?.displayName, "Éditeur")
+    }
+
+    func testFuzzySubsequenceMatch() {
+        let safari = ApplicationTestSupport.makeRecord("Safari")
+        let snapshot = ApplicationSnapshot(applications: [safari])
+
+        XCTAssertEqual(snapshot.search("sfr", now: now).first?.displayName, "Safari")
+        XCTAssertEqual(snapshot.search("sari", now: now).first?.displayName, "Safari")
+    }
+
+    func testEveryQueryTokenMustMatch() {
+        let snapshot = ApplicationSnapshot(applications: [
+            ApplicationTestSupport.makeRecord("Safari"),
+            ApplicationTestSupport.makeRecord("Google Chrome"),
+        ])
+
+        XCTAssertTrue(snapshot.search("safari chrome", now: now).isEmpty)
+        XCTAssertTrue(snapshot.search("zzzz", now: now).isEmpty)
+    }
+
+    func testHistoryBreaksNearTies() {
+        let first = ApplicationTestSupport.makeRecord(
+            "Chrome",
+            path: "/Applications/Chrome.app",
+            bundleIdentifier: "com.example.chrome.one"
+        )
+        let second = ApplicationTestSupport.makeRecord(
+            "Chrome",
+            path: "/Applications/Chrome Copy.app",
+            bundleIdentifier: "com.example.chrome.two"
+        )
+        let snapshot = ApplicationSnapshot(applications: [first, second])
+        let history = [
+            second.historyKey: LaunchHistoryEntry(launchCount: 1, lastLaunched: now),
+        ]
+
+        let results = snapshot.search("chr", history: history, now: now)
+
+        XCTAssertEqual(results.map(\.bundleIdentifier), [second.bundleIdentifier, first.bundleIdentifier])
+    }
+
+    func testHistoryDoesNotOverrideAStrongMatch() {
+        let exact = ApplicationTestSupport.makeRecord("Safari")
+        let prefix = ApplicationTestSupport.makeRecord("Safari Technology Preview")
+        let snapshot = ApplicationSnapshot(applications: [exact, prefix])
+        let history = [
+            prefix.historyKey: LaunchHistoryEntry(launchCount: 1_000, lastLaunched: now),
+        ]
+
+        let results = snapshot.search("safari", history: history, now: now)
+
+        XCTAssertEqual(results.first?.displayName, "Safari")
+    }
+
+    func testEmptyQueryUsesHistoryThenName() {
+        let alpha = ApplicationTestSupport.makeRecord("Alpha")
+        let beta = ApplicationTestSupport.makeRecord("Beta")
+        let snapshot = ApplicationSnapshot(applications: [alpha, beta])
+
+        XCTAssertEqual(snapshot.search("", now: now).map(\.displayName), ["Alpha", "Beta"])
+
+        let history = [
+            beta.historyKey: LaunchHistoryEntry(launchCount: 1, lastLaunched: now),
+        ]
+        XCTAssertEqual(snapshot.search("", history: history, now: now).map(\.displayName), ["Beta", "Alpha"])
+    }
+
+    func testCuratedSystemApplicationsAreSearchable() {
+        let finder = ApplicationTestSupport.makeRecord(
+            "Finder",
+            bundleIdentifier: "com.apple.finder"
+        )
+        let activityMonitor = ApplicationTestSupport.makeRecord(
+            "Activity Monitor",
+            bundleIdentifier: "com.apple.ActivityMonitor"
+        )
+        let screenSharing = ApplicationTestSupport.makeRecord(
+            "Screen Sharing",
+            bundleIdentifier: "com.apple.ScreenSharing"
+        )
+        let systemSettings = ApplicationTestSupport.makeRecord(
+            "System Settings",
+            aliases: ["System Preferences"],
+            bundleIdentifier: "com.apple.systempreferences"
+        )
+        let snapshot = ApplicationSnapshot(applications: [
+            finder,
+            activityMonitor,
+            screenSharing,
+            systemSettings,
+        ])
+
+        XCTAssertEqual(snapshot.search("finder", now: now).first?.bundleIdentifier, "com.apple.finder")
+        XCTAssertEqual(snapshot.search("fndr", now: now).first?.bundleIdentifier, "com.apple.finder")
+        XCTAssertEqual(snapshot.search("activity", now: now).first?.bundleIdentifier, "com.apple.ActivityMonitor")
+        XCTAssertEqual(snapshot.search("monitor", now: now).first?.bundleIdentifier, "com.apple.ActivityMonitor")
+        XCTAssertEqual(snapshot.search("screen sharing", now: now).first?.bundleIdentifier, "com.apple.ScreenSharing")
+        XCTAssertEqual(snapshot.search("sharing", now: now).first?.bundleIdentifier, "com.apple.ScreenSharing")
+        XCTAssertEqual(snapshot.search("settings", now: now).first?.bundleIdentifier, "com.apple.systempreferences")
+        XCTAssertEqual(snapshot.search("preferences", now: now).first?.bundleIdentifier, "com.apple.systempreferences")
+    }
+
+    func testLimitIsRespected() {
+        let snapshot = ApplicationSnapshot(applications: [
+            ApplicationTestSupport.makeRecord("Alpha"),
+            ApplicationTestSupport.makeRecord("Alfred"),
+            ApplicationTestSupport.makeRecord("Alacritty"),
+        ])
+
+        XCTAssertEqual(snapshot.search("al", now: now, limit: 2).count, 2)
+        XCTAssertTrue(snapshot.search("al", now: now, limit: 0).isEmpty)
+    }
+}
