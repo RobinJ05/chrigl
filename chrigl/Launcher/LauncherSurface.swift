@@ -6,16 +6,19 @@ enum LauncherStyle {
     static let cornerRadius: CGFloat = 20
 }
 
-/// Pure presentation of the launcher's content: a search field and a
-/// keyboard-navigable list of applications, drawn on the panel's glass backing.
+/// Pure presentation of the launcher's content: a search field and either a
+/// keyboard-navigable list of applications, a calculation result, or a
+/// calculation error, drawn on the panel's glass backing.
 struct LauncherSurface: View {
     @Binding var query: String
-    let results: [InstalledApplication]
+    let content: LauncherContent
     let selectedIndex: Int?
     let isRefreshing: Bool
+    let copied: Bool
     let onMove: (Int) -> Void
     let onSelect: (Int) -> Void
-    let onActivate: (Int) -> Void
+    let onActivate: (InstalledApplication) -> Void
+    let onSubmit: () -> Void
     let onDismiss: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,7 +29,7 @@ struct LauncherSurface: View {
     var body: some View {
         VStack(spacing: 0) {
             searchBar
-            listArea
+            contentArea
         }
         .fixedSize(horizontal: false, vertical: true)
         .background {
@@ -40,6 +43,13 @@ struct LauncherSurface: View {
         }
     }
 
+    private var applications: [InstalledApplication] {
+        if case let .applications(applications) = content {
+            return applications
+        }
+        return []
+    }
+
     // MARK: - Search
 
     private var searchBar: some View {
@@ -49,25 +59,29 @@ struct LauncherSurface: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            TextField("Search apps", text: $query, prompt: Text("Search apps"))
-                .textFieldStyle(.plain)
-                .font(.system(size: 22))
-                .focused($isFieldFocused)
-                .autocorrectionDisabled()
-                .onSubmit(activateSelection)
-                // Include `.repeat` so holding an arrow key keeps moving the selection.
-                .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in
-                    onMove(-1)
-                    return .handled
-                }
-                .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in
-                    onMove(1)
-                    return .handled
-                }
-                .onKeyPress(.escape) {
-                    onDismiss()
-                    return .handled
-                }
+            TextField(
+                "Search apps or calculate",
+                text: $query,
+                prompt: Text("Search apps or calculate")
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: 22))
+            .focused($isFieldFocused)
+            .autocorrectionDisabled()
+            .onSubmit(onSubmit)
+            // Include `.repeat` so holding an arrow key keeps moving the selection.
+            .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in
+                onMove(-1)
+                return .handled
+            }
+            .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in
+                onMove(1)
+                return .handled
+            }
+            .onKeyPress(.escape) {
+                onDismiss()
+                return .handled
+            }
 
             if !query.isEmpty {
                 Button {
@@ -89,10 +103,27 @@ struct LauncherSurface: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Results
+    // MARK: - Content
+
+    @ViewBuilder private var contentArea: some View {
+        switch content {
+        case .applications:
+            listArea
+        case let .calculation(value):
+            calculationRow(value)
+        case let .calculationFailure(failure):
+            failureRow(failure)
+        case let .conversion(value):
+            conversionRow(value)
+        case let .conversionFailure(failure):
+            conversionFailureRow(failure)
+        }
+    }
+
+    // MARK: - Application results
 
     @ViewBuilder private var listArea: some View {
-        if results.isEmpty {
+        if applications.isEmpty {
             if isRefreshing {
                 statusMessage {
                     HStack(spacing: 8) {
@@ -112,14 +143,14 @@ struct LauncherSurface: View {
     }
 
     private var resultsList: some View {
-        let visibleRows = min(results.count, maxVisibleRows)
+        let visibleRows = min(applications.count, maxVisibleRows)
         let listHeight = CGFloat(visibleRows) * LauncherMetrics.rowHeight
             + CGFloat(max(visibleRows - 1, 0)) * LauncherMetrics.rowSpacing
 
         return ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: LauncherMetrics.rowSpacing) {
-                    ForEach(Array(results.enumerated()), id: \.element.id) { index, application in
+                    ForEach(Array(applications.enumerated()), id: \.element.id) { index, application in
                         row(for: application, at: index)
                     }
                 }
@@ -132,7 +163,7 @@ struct LauncherSurface: View {
             .onChange(of: selectedIndex) { _, _ in
                 scrollToSelection(using: proxy)
             }
-            .onChange(of: results) { _, _ in
+            .onChange(of: applications) { _, _ in
                 scrollToSelection(using: proxy)
             }
         }
@@ -142,7 +173,7 @@ struct LauncherSurface: View {
         let isSelected = index == selectedIndex
 
         return Button {
-            onActivate(index)
+            onActivate(application)
         } label: {
             LauncherRow(application: application, isSelected: isSelected, reduceMotion: reduceMotion)
         }
@@ -156,6 +187,126 @@ struct LauncherSurface: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
+    // MARK: - Result rows
+
+    private func calculationRow(_ value: CalculationValue) -> some View {
+        resultRow(displayText: value.displayText, swatch: nil)
+    }
+
+    private func conversionRow(_ value: ConversionValue) -> some View {
+        resultRow(displayText: value.displayText, swatch: value.swatch)
+    }
+
+    private func resultRow(displayText: String, swatch: ColorSwatch?) -> some View {
+        HStack(spacing: 12) {
+            if let swatch {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color(
+                        red: swatch.red,
+                        green: swatch.green,
+                        blue: swatch.blue
+                    ))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(.primary.opacity(0.15))
+                    }
+                    .frame(width: 26, height: 26)
+                    .accessibilityHidden(true)
+            }
+
+            Text(displayText)
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .truncationMode(.middle)
+
+            Spacer(minLength: 12)
+
+            Group {
+                if copied {
+                    Text("Copied")
+                        .foregroundStyle(Color.accentColor)
+                } else {
+                    Text("↵ Copy · ⌘C")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: LauncherMetrics.calculationRowHeight)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.accentColor.opacity(0.18))
+        }
+        .padding(.horizontal, LauncherMetrics.listInset)
+        .padding(.bottom, LauncherMetrics.listBottomClearance)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: copied)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func failureRow(_ failure: CalculationFailure) -> some View {
+        failureRowLayout {
+            failureText(failure)
+        }
+    }
+
+    private func conversionFailureRow(_ failure: ConversionFailure) -> some View {
+        failureRowLayout {
+            conversionFailureText(failure)
+        }
+    }
+
+    private func failureRowLayout<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .frame(height: LauncherMetrics.calculationRowHeight)
+            .padding(.horizontal, LauncherMetrics.listInset)
+            .padding(.bottom, LauncherMetrics.listBottomClearance)
+            .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func failureText(_ failure: CalculationFailure) -> some View {
+        switch failure {
+        case .divisionByZero:
+            Text("Division by zero")
+        case .moduloByZero:
+            Text("Modulo by zero")
+        case .domain:
+            Text("Undefined result")
+        case .overflow:
+            Text("Result is too large")
+        case .invalidFactorial:
+            Text("Factorial needs a non-negative whole number")
+        case .invalidArgument:
+            Text("Invalid function argument")
+        }
+    }
+
+    @ViewBuilder private func conversionFailureText(_ failure: ConversionFailure) -> some View {
+        switch failure {
+        case .belowAbsoluteZero:
+            Text("Temperature is below absolute zero")
+        case .incompatibleUnits:
+            Text("Incompatible units")
+        case .unknownTargetUnit:
+            Text("Unknown target unit")
+        case .invalidColor:
+            Text("Invalid color")
+        case let .calculation(calculationFailure):
+            failureText(calculationFailure)
+        }
+    }
+
     private func statusMessage<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .font(.system(size: 14))
@@ -167,16 +318,11 @@ struct LauncherSurface: View {
             .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Keyboard & scrolling
-
-    private func activateSelection() {
-        guard let selectedIndex, results.indices.contains(selectedIndex) else { return }
-        onActivate(selectedIndex)
-    }
+    // MARK: - Scrolling
 
     private func scrollToSelection(using proxy: ScrollViewProxy) {
-        guard let selectedIndex, results.indices.contains(selectedIndex) else { return }
-        let id = results[selectedIndex].id
+        guard let selectedIndex, applications.indices.contains(selectedIndex) else { return }
+        let id = applications[selectedIndex].id
         if reduceMotion {
             proxy.scrollTo(id)
         } else {
@@ -241,6 +387,7 @@ private final class GlassClippingView: NSView {
 
 private enum LauncherMetrics {
     static let rowHeight: CGFloat = 46
+    static let calculationRowHeight: CGFloat = 58
     static let rowSpacing: CGFloat = 2
     static let listInset: CGFloat = 8
     /// Bottom space below the scroll viewport, at least the corner radius so
@@ -308,6 +455,8 @@ private enum LauncherPreviewData {
             searchableNames: [name]
         )
     }
+
+    static let calculation = CalculationValue(displayText: "1,000", copyText: "1000")
 }
 
 private struct LauncherPreviewStage<Content: View>: View {
@@ -332,12 +481,14 @@ private struct LauncherPreviewStage<Content: View>: View {
     LauncherPreviewStage {
         LauncherSurface(
             query: $query,
-            results: Array(LauncherPreviewData.applications.prefix(4)),
+            content: .applications(Array(LauncherPreviewData.applications.prefix(4))),
             selectedIndex: 0,
             isRefreshing: false,
+            copied: false,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
+            onSubmit: {},
             onDismiss: {}
         )
     }
@@ -348,12 +499,14 @@ private struct LauncherPreviewStage<Content: View>: View {
     LauncherPreviewStage {
         LauncherSurface(
             query: $query,
-            results: LauncherPreviewData.applications,
+            content: .applications(LauncherPreviewData.applications),
             selectedIndex: 6,
             isRefreshing: false,
+            copied: false,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
+            onSubmit: {},
             onDismiss: {}
         )
     }
@@ -364,12 +517,14 @@ private struct LauncherPreviewStage<Content: View>: View {
     LauncherPreviewStage {
         LauncherSurface(
             query: $query,
-            results: [],
+            content: .applications([]),
             selectedIndex: nil,
             isRefreshing: false,
+            copied: false,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
+            onSubmit: {},
             onDismiss: {}
         )
     }
@@ -380,12 +535,68 @@ private struct LauncherPreviewStage<Content: View>: View {
     LauncherPreviewStage {
         LauncherSurface(
             query: $query,
-            results: [],
+            content: .applications([]),
             selectedIndex: nil,
             isRefreshing: true,
+            copied: false,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
+            onSubmit: {},
+            onDismiss: {}
+        )
+    }
+}
+
+#Preview("Calculation") {
+    @Previewable @State var query = "125 * 8"
+    LauncherPreviewStage {
+        LauncherSurface(
+            query: $query,
+            content: .calculation(LauncherPreviewData.calculation),
+            selectedIndex: nil,
+            isRefreshing: false,
+            copied: false,
+            onMove: { _ in },
+            onSelect: { _ in },
+            onActivate: { _ in },
+            onSubmit: {},
+            onDismiss: {}
+        )
+    }
+}
+
+#Preview("Calculation copied") {
+    @Previewable @State var query = "125 * 8"
+    LauncherPreviewStage {
+        LauncherSurface(
+            query: $query,
+            content: .calculation(LauncherPreviewData.calculation),
+            selectedIndex: nil,
+            isRefreshing: false,
+            copied: true,
+            onMove: { _ in },
+            onSelect: { _ in },
+            onActivate: { _ in },
+            onSubmit: {},
+            onDismiss: {}
+        )
+    }
+}
+
+#Preview("Calculation error") {
+    @Previewable @State var query = "1 / 0"
+    LauncherPreviewStage {
+        LauncherSurface(
+            query: $query,
+            content: .calculationFailure(.divisionByZero),
+            selectedIndex: nil,
+            isRefreshing: false,
+            copied: false,
+            onMove: { _ in },
+            onSelect: { _ in },
+            onActivate: { _ in },
+            onSubmit: {},
             onDismiss: {}
         )
     }
@@ -396,12 +607,14 @@ private struct LauncherPreviewStage<Content: View>: View {
     LauncherPreviewStage {
         LauncherSurface(
             query: $query,
-            results: Array(LauncherPreviewData.applications.prefix(4)),
+            content: .applications(Array(LauncherPreviewData.applications.prefix(4))),
             selectedIndex: 0,
             isRefreshing: false,
+            copied: false,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
+            onSubmit: {},
             onDismiss: {}
         )
     }

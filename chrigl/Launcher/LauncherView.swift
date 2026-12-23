@@ -2,10 +2,14 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Connects `ApplicationCatalog` to the pure `LauncherSurface`: owns the query,
-/// resolves the selected row and triggers launches.
+/// Connects `ApplicationCatalog` and `CalculationEngine` to the pure
+/// `LauncherSurface`: owns the query, resolves the selected row, and triggers
+/// launches or copies.
 struct LauncherView: View {
     let catalog: ApplicationCatalog
+    let calculations: CalculationEngine
+    let conversions: ConversionEngine
+    let session: LauncherSession
     let onDismiss: () -> Void
     let onHeightChange: (CGFloat) -> Void
 
@@ -13,37 +17,43 @@ struct LauncherView: View {
     @State private var navigation = LauncherNavigationState()
 
     var body: some View {
-        let results = catalog.search(query)
+        let presentation = presentation(for: query)
+        let applications = presentation.applications
         let selectedIndex = LauncherSelection.resolvedIndex(
-            in: results,
+            in: applications,
             selectedID: navigation.selectedID
         )
 
         LauncherSurface(
             query: $query,
-            results: results,
+            content: presentation.content,
             selectedIndex: selectedIndex,
             isRefreshing: catalog.isRefreshing,
+            copied: session.copied,
             onMove: { delta in
-                navigation.move(in: results, by: delta)
+                navigation.move(in: applications, by: delta)
             },
             onSelect: { index in
-                guard results.indices.contains(index) else { return }
-                navigation.selectedID = results[index].id
+                guard applications.indices.contains(index) else { return }
+                navigation.selectedID = applications[index].id
             },
-            onActivate: { index in
-                guard results.indices.contains(index) else { return }
-                let application = results[index]
-                // Unstructured on purpose: the panel dismisses immediately and
-                // the launch has to keep running after the view is gone.
-                Task { try? await catalog.launch(application) }
-                onDismiss()
+            onActivate: { application in
+                launch(application)
+            },
+            onSubmit: {
+                activate(
+                    content: presentation.content,
+                    applications: applications
+                )
             },
             onDismiss: onDismiss
         )
         .onChange(of: query) { _, _ in
             // New input always starts again at the first, automatically selected row.
             navigation.selectedID = nil
+        }
+        .onChange(of: presentation.copyPayload, initial: true) { _, payload in
+            session.setCopyPayload(payload)
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
@@ -52,6 +62,87 @@ struct LauncherView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
+
+    private func presentation(for query: String) -> LauncherPresentation {
+        switch conversions.evaluate(query) {
+        case let .result(value):
+            return LauncherPresentation(
+                content: .conversion(value),
+                applications: [],
+                copyPayload: value.copyText
+            )
+        case let .failure(failure):
+            return LauncherPresentation(
+                content: .conversionFailure(failure),
+                applications: [],
+                copyPayload: nil
+            )
+        case .notConversion:
+            break
+        }
+
+        switch calculations.evaluate(query) {
+        case .notCalculation:
+            let applications = catalog.search(query)
+            return LauncherPresentation(
+                content: .applications(applications),
+                applications: applications,
+                copyPayload: nil
+            )
+        case let .result(value):
+            return LauncherPresentation(
+                content: .calculation(value),
+                applications: [],
+                copyPayload: value.copyText
+            )
+        case let .failure(failure):
+            return LauncherPresentation(
+                content: .calculationFailure(failure),
+                applications: [],
+                copyPayload: nil
+            )
+        }
+    }
+
+    private func activate(
+        content: LauncherContent,
+        applications: [InstalledApplication]
+    ) {
+        switch content {
+        case .applications:
+            guard let application = LauncherSelection.selectedApplication(
+                in: applications,
+                selectedID: navigation.selectedID
+            ) else {
+                return
+            }
+            launch(application)
+
+        case let .calculation(value):
+            session.copy(value.copyText)
+            onDismiss()
+
+        case let .conversion(value):
+            session.copy(value.copyText)
+            onDismiss()
+
+        case .calculationFailure, .conversionFailure:
+            break
+        }
+    }
+
+    private func launch(_ application: InstalledApplication) {
+        // Unstructured on purpose: the panel dismisses immediately and the
+        // launch has to keep running after the view is gone.
+        Task { try? await catalog.launch(application) }
+        onDismiss()
+    }
+}
+
+private struct LauncherPresentation {
+    let content: LauncherContent
+    let applications: [InstalledApplication]
+    let copyPayload: String?
 }
 
 /// Owns the keyboard cursor. Keeping it in an observable reference type means
@@ -88,6 +179,18 @@ nonisolated enum LauncherSelection {
             return 0
         }
         return index
+    }
+
+    /// The application activation should launch: the explicitly selected one,
+    /// or the first row when there is no selection yet.
+    static func selectedApplication(
+        in results: [InstalledApplication],
+        selectedID: InstalledApplication.ID?
+    ) -> InstalledApplication? {
+        guard let index = resolvedIndex(in: results, selectedID: selectedID) else {
+            return nil
+        }
+        return results[index]
     }
 
     /// The row reached by moving from the current selection, clamped to the list.

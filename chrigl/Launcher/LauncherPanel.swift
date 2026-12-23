@@ -2,10 +2,32 @@ import AppKit
 import SwiftUI
 
 /// Borderless panel that can become key without activating chrigl, so typing
-/// goes to the launcher while the previously active app stays frontmost.
+/// goes to the launcher while the previously active app stays frontmost. It
+/// also intercepts ⌘C before the text field when a calculation can be copied.
 final class LauncherPanel: NSPanel {
+    /// Gives the launcher a chance to consume ⌘C before the focused text field.
+    /// Returning `false` lets normal text copying continue.
+    var copyShortcutHandler: (() -> Bool)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if isCopyShortcut(event), copyShortcutHandler?() == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func isCopyShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+
+        let relevantModifiers: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
+        guard event.modifierFlags.intersection(relevantModifiers) == .command else {
+            return false
+        }
+        return event.charactersIgnoringModifiers?.lowercased() == "c"
+    }
 
     init() {
         super.init(
@@ -42,12 +64,18 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 
     private let panel = LauncherPanel()
     private let catalog = ApplicationCatalog()
+    private let calculator = CalculationEngine()
+    private let conversions = ConversionEngine()
+    private let session = LauncherSession()
     private var isShown = false
     private var contentHeight = Metrics.minimumHeight
 
     override init() {
         super.init()
         panel.delegate = self
+        panel.copyShortcutHandler = { [weak self] in
+            self?.session.copyIfAvailable() ?? false
+        }
     }
 
     func toggle() {
@@ -61,9 +89,13 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
     func show() {
         guard !isShown else { return }
         isShown = true
+        session.reset()
 
         let root = LauncherView(
             catalog: catalog,
+            calculations: calculator,
+            conversions: conversions,
+            session: session,
             onDismiss: { [weak self] in self?.hide() },
             onHeightChange: { [weak self] height in self?.contentHeightDidChange(height) }
         )
@@ -88,6 +120,7 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
         guard isShown else { return }
         isShown = false
         panel.orderOut(nil)
+        session.reset()
     }
 
     // MARK: - NSWindowDelegate

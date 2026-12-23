@@ -34,7 +34,9 @@ exception for that service.
 
 ## Status
 
-Early scaffold. The spec lives in [SPEC.md](SPEC.md); contributor and agent notes live in [AGENTS.md](AGENTS.md).
+Application launching and calculations are implemented; time/date calculations are next.
+The spec lives in [SPEC.md](SPEC.md), contributor notes in [AGENTS.md](AGENTS.md), and calculator
+architecture and extension rules in [docs/calculations.md](docs/calculations.md).
 
 ## License
 

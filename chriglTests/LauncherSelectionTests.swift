@@ -23,6 +23,25 @@ final class LauncherSelectionTests: XCTestCase {
         XCTAssertEqual(LauncherSelection.resolvedIndex(in: [alpha, beta], selectedID: gamma.id), 0)
     }
 
+    func testActivationUsesSelectedApplicationByID() {
+        XCTAssertEqual(
+            LauncherSelection.selectedApplication(in: [alpha, beta], selectedID: beta.id)?.id,
+            beta.id
+        )
+        XCTAssertEqual(
+            LauncherSelection.selectedApplication(in: [alpha, beta], selectedID: nil)?.id,
+            alpha.id
+        )
+        XCTAssertNil(LauncherSelection.selectedApplication(in: [], selectedID: nil))
+    }
+
+    func testActivationFollowsSelectedAppWhenResultsReorder() {
+        XCTAssertEqual(
+            LauncherSelection.selectedApplication(in: [beta, alpha], selectedID: beta.id)?.id,
+            beta.id
+        )
+    }
+
     func testMovingSelectionStartsFromTheImplicitFirstRow() {
         XCTAssertEqual(
             LauncherSelection.indexAfterMoving(in: [alpha, beta], selectedID: nil, by: 1),
