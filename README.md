@@ -1,5 +1,7 @@
 # chrigl
 
+This is a personal project, do not expect frequent updates!
+
 A minimal, native macOS launcher that does three things and nothing else:
 
 - **Launch applications** — fuzzy search installed apps, Enter to open.
