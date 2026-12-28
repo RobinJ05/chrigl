@@ -48,6 +48,6 @@ nonisolated enum StandardFunctions {
         .variadic("max", minimumArity: 2) { values in
             guard let largest = values.max() else { return .failure(.invalidArgument) }
             return MathSupport.finite(largest)
-        },
+        }
     ]
 }

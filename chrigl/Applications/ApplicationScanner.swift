@@ -27,7 +27,7 @@ actor ApplicationScanner {
     static var defaultDirectorySources: [ApplicationSource] {
         let fileManager = FileManager.default
         var roots: [URL] = [
-            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications", isDirectory: true)
         ]
 
         if let local = fileManager.urls(for: .applicationDirectory, in: .localDomainMask).first {
@@ -83,27 +83,41 @@ actor ApplicationScanner {
     }
 
     private func scan(directory root: URL, source: ApplicationSource) -> ApplicationSourceScan {
-        let fileManager = FileManager.default
-
-        var isDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory) else {
+        switch directoryState(at: root) {
+        case .missing:
             return ApplicationSourceScan(source: source, applications: [], failureDescription: nil)
-        }
-
-        guard isDirectory.boolValue else {
-            return ApplicationSourceScan(
+        case .notDirectory:
+            return failureScan(
                 source: source,
-                applications: nil,
-                failureDescription: ScanError.notADirectory(root.path).localizedDescription
+                error: ScanError.notADirectory(root.path),
+                root: root
             )
+        case .directory:
+            break
         }
 
-        let resourceKeys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
-        let resourceKeySet = Set(resourceKeys)
-        var enumerationError: String?
-        var cancelled = false
+        return scanDirectoryContents(at: root, source: source)
+    }
 
-        guard let enumerator = fileManager.enumerator(
+    private enum DirectoryState {
+        case missing
+        case directory
+        case notDirectory
+    }
+
+    private func directoryState(at root: URL) -> DirectoryState {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory) else {
+            return .missing
+        }
+        return isDirectory.boolValue ? .directory : .notDirectory
+    }
+
+    private func scanDirectoryContents(at root: URL, source: ApplicationSource) -> ApplicationSourceScan {
+        let resourceKeys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
+        var enumerationError: String?
+
+        guard let enumerator = FileManager.default.enumerator(
             at: root,
             includingPropertiesForKeys: resourceKeys,
             options: [.skipsHiddenFiles, .skipsPackageDescendants],
@@ -114,29 +128,43 @@ actor ApplicationScanner {
                 return true
             }
         ) else {
-            return ApplicationSourceScan(
-                source: source,
-                applications: nil,
-                failureDescription: ScanError.enumerationFailed(root.path).localizedDescription
-            )
+            return failureScan(source: source, error: ScanError.enumerationFailed(root.path), root: root)
         }
 
+        var (applications, cancelled) = collectApplications(
+            from: enumerator,
+            resourceKeys: Set(resourceKeys)
+        )
+
+        if cancelled {
+            return ApplicationSourceScan(source: source, applications: nil, failureDescription: "Cancelled")
+        }
+        if let enumerationError {
+            return ApplicationSourceScan(source: source, applications: nil, failureDescription: enumerationError)
+        }
+
+        applications.sort(by: Self.applicationOrder)
+        return ApplicationSourceScan(source: source, applications: applications, failureDescription: nil)
+    }
+
+    private func collectApplications(
+        from enumerator: FileManager.DirectoryEnumerator,
+        resourceKeys: Set<URLResourceKey>
+    ) -> (applications: [InstalledApplication], cancelled: Bool) {
         var applications: [InstalledApplication] = []
         var seenPaths = Set<String>()
 
         for case let url as URL in enumerator {
             if Task.isCancelled {
-                cancelled = true
-                break
+                return (applications, true)
             }
-
             guard url.pathExtension.lowercased() == "app" else { continue }
 
             // `.app` is a package, so the enumerator normally does not descend into it.
             // Calling this as well protects against unusual folder layouts.
             enumerator.skipDescendants()
 
-            guard let values = try? url.resourceValues(forKeys: resourceKeySet),
+            guard let values = try? url.resourceValues(forKeys: resourceKeys),
                   values.isSymbolicLink != true,
                   values.isDirectory == true,
                   let application = makeApplication(at: url)
@@ -148,23 +176,30 @@ actor ApplicationScanner {
             applications.append(application)
         }
 
-        if cancelled {
-            return ApplicationSourceScan(source: source, applications: nil, failureDescription: "Cancelled")
-        }
+        return (applications, false)
+    }
 
-        if let enumerationError {
-            return ApplicationSourceScan(source: source, applications: nil, failureDescription: enumerationError)
-        }
+    private func failureScan(
+        source: ApplicationSource,
+        error: LocalizedError,
+        root: URL
+    ) -> ApplicationSourceScan {
+        ApplicationSourceScan(
+            source: source,
+            applications: nil,
+            failureDescription: error.localizedDescription
+        )
+    }
 
-        applications.sort {
-            let nameOrder = $0.displayName.localizedStandardCompare($1.displayName)
-            if nameOrder != .orderedSame {
-                return nameOrder == .orderedAscending
-            }
-            return $0.bundleURL.path < $1.bundleURL.path
+    private static func applicationOrder(
+        _ lhs: InstalledApplication,
+        _ rhs: InstalledApplication
+    ) -> Bool {
+        let nameOrder = lhs.displayName.localizedStandardCompare(rhs.displayName)
+        if nameOrder != .orderedSame {
+            return nameOrder == .orderedAscending
         }
-
-        return ApplicationSourceScan(source: source, applications: applications, failureDescription: nil)
+        return lhs.bundleURL.path < rhs.bundleURL.path
     }
 
     private func makeApplication(
@@ -200,51 +235,71 @@ actor ApplicationScanner {
             return nil
         }
 
-        let localizedInfo = bundle.localizedInfoDictionary ?? [:]
-        let fileName = bundleURL.deletingPathExtension().lastPathComponent
-        let localizedDisplayName = nonEmptyString(localizedInfo["CFBundleDisplayName"])
-        let localizedBundleName = nonEmptyString(localizedInfo["CFBundleName"])
-        let infoDisplayName = nonEmptyString(info["CFBundleDisplayName"])
-        let infoBundleName = nonEmptyString(info["CFBundleName"])
-
-        let displayName = localizedDisplayName
-            ?? localizedBundleName
-            ?? infoDisplayName
-            ?? infoBundleName
-            ?? fileName
-
-        let bundleIdentifier = nonEmptyString(bundle.bundleIdentifier)
-            ?? nonEmptyString(info["CFBundleIdentifier"])
+        let bundleIdentifier = Self.nonEmptyString(bundle.bundleIdentifier)
+            ?? Self.nonEmptyString(info["CFBundleIdentifier"])
 
         if let expectedBundleIdentifier, bundleIdentifier != expectedBundleIdentifier {
             return nil
         }
 
-        var searchableNames: [String] = []
-        var seenNames = Set<String>()
-        var candidates: [String?] = [
-            displayName,
-            fileName,
-            localizedBundleName,
-            infoDisplayName,
-            infoBundleName,
-        ]
-        candidates.append(contentsOf: aliases.map(Optional.some))
-
-        for candidate in candidates {
-            guard let candidate, seenNames.insert(candidate).inserted else { continue }
-            searchableNames.append(candidate)
-        }
-
+        let displayName = Self.displayName(for: bundle, info: info, bundleURL: bundleURL)
         return InstalledApplication(
             bundleURL: bundleURL,
             displayName: displayName,
             bundleIdentifier: bundleIdentifier,
-            searchableNames: searchableNames
+            searchableNames: Self.searchableNames(
+                for: bundle,
+                info: info,
+                bundleURL: bundleURL,
+                displayName: displayName,
+                aliases: aliases
+            )
         )
     }
 
-    private func nonEmptyString(_ value: Any?) -> String? {
+    private static func displayName(
+        for bundle: Bundle,
+        info: [String: Any],
+        bundleURL: URL
+    ) -> String {
+        let localizedInfo = bundle.localizedInfoDictionary ?? [:]
+        let fileName = bundleURL.deletingPathExtension().lastPathComponent
+
+        return Self.nonEmptyString(localizedInfo["CFBundleDisplayName"])
+            ?? Self.nonEmptyString(localizedInfo["CFBundleName"])
+            ?? Self.nonEmptyString(info["CFBundleDisplayName"])
+            ?? Self.nonEmptyString(info["CFBundleName"])
+            ?? fileName
+    }
+
+    private static func searchableNames(
+        for bundle: Bundle,
+        info: [String: Any],
+        bundleURL: URL,
+        displayName: String,
+        aliases: [String]
+    ) -> [String] {
+        let localizedInfo = bundle.localizedInfoDictionary ?? [:]
+        let fileName = bundleURL.deletingPathExtension().lastPathComponent
+
+        let candidates: [String?] = [
+            displayName,
+            fileName,
+            Self.nonEmptyString(localizedInfo["CFBundleName"]),
+            Self.nonEmptyString(info["CFBundleDisplayName"]),
+            Self.nonEmptyString(info["CFBundleName"])
+        ] + aliases.map(Optional.some)
+
+        var searchableNames: [String] = []
+        var seenNames = Set<String>()
+        for candidate in candidates {
+            guard let candidate, seenNames.insert(candidate).inserted else { continue }
+            searchableNames.append(candidate)
+        }
+        return searchableNames
+    }
+
+    private static func nonEmptyString(_ value: Any?) -> String? {
         guard let string = value as? String else { return nil }
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed

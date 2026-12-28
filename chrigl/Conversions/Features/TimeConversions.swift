@@ -69,7 +69,7 @@ nonisolated enum TimeConversions {
             days,
             weeks,
             months,
-            years,
+            years
         ],
         preferredTarget: humanScaleTarget
     )

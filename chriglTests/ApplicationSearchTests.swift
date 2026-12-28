@@ -8,7 +8,7 @@ final class ApplicationSearchTests: XCTestCase {
         let snapshot = ApplicationSnapshot(applications: [
             ApplicationTestSupport.makeRecord("Safari Technology Preview"),
             ApplicationTestSupport.makeRecord("Safari"),
-            ApplicationTestSupport.makeRecord("Google Chrome"),
+            ApplicationTestSupport.makeRecord("Google Chrome")
         ])
 
         let results = snapshot.search("safari", now: now)
@@ -20,7 +20,7 @@ final class ApplicationSearchTests: XCTestCase {
     func testPrefixMatch() {
         let snapshot = ApplicationSnapshot(applications: [
             ApplicationTestSupport.makeRecord("Safari"),
-            ApplicationTestSupport.makeRecord("Google Chrome"),
+            ApplicationTestSupport.makeRecord("Google Chrome")
         ])
 
         XCTAssertEqual(snapshot.search("chr", now: now).first?.displayName, "Google Chrome")
@@ -68,7 +68,7 @@ final class ApplicationSearchTests: XCTestCase {
     func testEveryQueryTokenMustMatch() {
         let snapshot = ApplicationSnapshot(applications: [
             ApplicationTestSupport.makeRecord("Safari"),
-            ApplicationTestSupport.makeRecord("Google Chrome"),
+            ApplicationTestSupport.makeRecord("Google Chrome")
         ])
 
         XCTAssertTrue(snapshot.search("safari chrome", now: now).isEmpty)
@@ -88,7 +88,7 @@ final class ApplicationSearchTests: XCTestCase {
         )
         let snapshot = ApplicationSnapshot(applications: [first, second])
         let history = [
-            second.historyKey: LaunchHistoryEntry(launchCount: 1, lastLaunched: now),
+            second.historyKey: LaunchHistoryEntry(launchCount: 1, lastLaunched: now)
         ]
 
         let results = snapshot.search("chr", history: history, now: now)
@@ -101,7 +101,7 @@ final class ApplicationSearchTests: XCTestCase {
         let prefix = ApplicationTestSupport.makeRecord("Safari Technology Preview")
         let snapshot = ApplicationSnapshot(applications: [exact, prefix])
         let history = [
-            prefix.historyKey: LaunchHistoryEntry(launchCount: 1_000, lastLaunched: now),
+            prefix.historyKey: LaunchHistoryEntry(launchCount: 1_000, lastLaunched: now)
         ]
 
         let results = snapshot.search("safari", history: history, now: now)
@@ -117,7 +117,7 @@ final class ApplicationSearchTests: XCTestCase {
         XCTAssertEqual(snapshot.search("", now: now).map(\.displayName), ["Alpha", "Beta"])
 
         let history = [
-            beta.historyKey: LaunchHistoryEntry(launchCount: 1, lastLaunched: now),
+            beta.historyKey: LaunchHistoryEntry(launchCount: 1, lastLaunched: now)
         ]
         XCTAssertEqual(snapshot.search("", history: history, now: now).map(\.displayName), ["Beta", "Alpha"])
     }
@@ -152,13 +152,19 @@ final class ApplicationSearchTests: XCTestCase {
         let snapshot = ApplicationSnapshot(applications: [
             terminal,
             digitalColorMeter,
-            systemSettings,
+            systemSettings
         ])
 
         XCTAssertEqual(snapshot.search("terminal", now: now).first?.bundleIdentifier, "com.apple.Terminal")
         XCTAssertEqual(snapshot.search("tmnl", now: now).first?.bundleIdentifier, "com.apple.Terminal")
-        XCTAssertEqual(snapshot.search("digital color", now: now).first?.bundleIdentifier, "com.apple.DigitalColorMeter")
-        XCTAssertEqual(snapshot.search("color meter", now: now).first?.bundleIdentifier, "com.apple.DigitalColorMeter")
+        XCTAssertEqual(
+            snapshot.search("digital color", now: now).first?.bundleIdentifier,
+            "com.apple.DigitalColorMeter"
+        )
+        XCTAssertEqual(
+            snapshot.search("color meter", now: now).first?.bundleIdentifier,
+            "com.apple.DigitalColorMeter"
+        )
         XCTAssertEqual(snapshot.search("settings", now: now).first?.bundleIdentifier, "com.apple.systempreferences")
     }
 
@@ -166,7 +172,7 @@ final class ApplicationSearchTests: XCTestCase {
         let snapshot = ApplicationSnapshot(applications: [
             ApplicationTestSupport.makeRecord("Alpha"),
             ApplicationTestSupport.makeRecord("Alfred"),
-            ApplicationTestSupport.makeRecord("Alacritty"),
+            ApplicationTestSupport.makeRecord("Alacritty")
         ])
 
         XCTAssertEqual(snapshot.search("al", now: now, limit: 2).count, 2)

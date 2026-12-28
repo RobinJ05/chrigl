@@ -99,10 +99,10 @@ nonisolated struct MathLexer: Sendable {
             }
         }
 
-        if index < characters.count, (characters[index] == "e" || characters[index] == "E") {
+        if index < characters.count, characters[index] == "e" || characters[index] == "E" {
             var lookahead = index + 1
             if lookahead < characters.count,
-               (characters[lookahead] == "+" || characters[lookahead] == "-") {
+               characters[lookahead] == "+" || characters[lookahead] == "-" {
                 lookahead += 1
             }
             let exponentDigitsStart = lookahead

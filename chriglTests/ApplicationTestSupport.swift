@@ -62,7 +62,7 @@ nonisolated enum ApplicationTestSupport {
                 "CFBundleExecutable": resolvedExecutableName,
                 "CFBundleIdentifier": bundleIdentifier ?? "com.example.\(UUID().uuidString.lowercased())",
                 "CFBundleName": name,
-                "CFBundlePackageType": "APPL",
+                "CFBundlePackageType": "APPL"
             ]
             infoPlistOverrides?.forEach { info[$0.key] = $0.value }
 

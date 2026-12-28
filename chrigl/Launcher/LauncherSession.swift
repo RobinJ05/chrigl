@@ -8,6 +8,9 @@ protocol PasteboardWriting {
 
 @MainActor
 struct SystemPasteboard: PasteboardWriting {
+    // Required so @MainActor default arguments like `LauncherSession(pasteboard:)`
+    // can be evaluated from nonisolated contexts; SwiftLint cannot see that need.
+    // swiftlint:disable:next unneeded_synthesized_initializer
     nonisolated init() {}
 
     func write(_ string: String) {

@@ -40,14 +40,40 @@ nonisolated struct MathFeatureSet: Sendable {
         postfixOperators: [PostfixOperatorDefinition] = [],
         infixOperators: [InfixOperatorDefinition] = []
     ) throws {
+        let constantsByName = try Self.indexConstants(constants)
+        let functionOverloads = try Self.indexFunctions(functions, constantsByName: constantsByName)
+
+        self.constants = constants
+        self.functions = functions
+        self.prefixOperators = prefixOperators
+        self.postfixOperators = postfixOperators
+        self.infixOperators = infixOperators
+        self.constantIndex = constantsByName
+        self.functionIndex = functionOverloads
+        self.prefixIndex = try Self.indexPrefixOperators(prefixOperators)
+        self.postfixIndex = try Self.indexPostfixOperators(postfixOperators)
+        self.infixIndex = try Self.indexInfixOperators(infixOperators)
+
+        self.operatorSymbols = Set(
+            prefixIndex.keys.map { $0 }
+                + postfixIndex.keys.map { $0 }
+                + infixIndex.keys.map { $0 }
+        )
+        .sorted { lhs, rhs in
+            if lhs.count != rhs.count { return lhs.count > rhs.count }
+            return lhs < rhs
+        }
+    }
+
+    private static func indexConstants(
+        _ constants: [ConstantDefinition]
+    ) throws -> [String: Double] {
         var constantsByName: [String: Double] = [:]
-        var functionOverloads: [String: [FunctionDefinition]] = [:]
-        var functionNames = Set<String>()
 
         for definition in constants {
             guard !definition.names.isEmpty else { throw MathFeatureSetError.emptyName }
             for rawName in definition.names {
-                let name = Self.normalizedIdentifier(rawName)
+                let name = normalizedIdentifier(rawName)
                 guard !name.isEmpty else { throw MathFeatureSetError.emptyName }
                 guard constantsByName[name] == nil else {
                     throw MathFeatureSetError.duplicateConstant(name)
@@ -55,9 +81,17 @@ nonisolated struct MathFeatureSet: Sendable {
                 constantsByName[name] = definition.value
             }
         }
+        return constantsByName
+    }
+
+    private static func indexFunctions(
+        _ functions: [FunctionDefinition],
+        constantsByName: [String: Double]
+    ) throws -> [String: [FunctionDefinition]] {
+        var functionOverloads: [String: [FunctionDefinition]] = [:]
 
         for definition in functions {
-            let name = Self.normalizedIdentifier(definition.name)
+            let name = normalizedIdentifier(definition.name)
             guard !name.isEmpty else { throw MathFeatureSetError.emptyName }
             guard definition.arity.lowerBound >= 0 else {
                 throw MathFeatureSetError.invalidArity(name)
@@ -71,70 +105,63 @@ nonisolated struct MathFeatureSet: Sendable {
                 throw MathFeatureSetError.ambiguousFunctionOverload(name)
             }
             functionOverloads[name] = existing + [definition]
-            functionNames.insert(name)
         }
 
-        for name in constantsByName.keys where functionNames.contains(name) {
+        for name in functionOverloads.keys where constantsByName[name] != nil {
             throw MathFeatureSetError.constantFunctionCollision(name)
         }
+        return functionOverloads
+    }
 
-        var prefixBySymbol: [String: PrefixOperatorDefinition] = [:]
-        for definition in prefixOperators {
+    private static func indexPrefixOperators(
+        _ operators: [PrefixOperatorDefinition]
+    ) throws -> [String: PrefixOperatorDefinition] {
+        var bySymbol: [String: PrefixOperatorDefinition] = [:]
+        for definition in operators {
             guard !definition.symbol.isEmpty else { throw MathFeatureSetError.emptyName }
             guard definition.bindingPower > 0 else {
                 throw MathFeatureSetError.invalidBindingPower(definition.symbol)
             }
-            guard prefixBySymbol[definition.symbol] == nil else {
+            guard bySymbol[definition.symbol] == nil else {
                 throw MathFeatureSetError.duplicatePrefixOperator(definition.symbol)
             }
-            prefixBySymbol[definition.symbol] = definition
+            bySymbol[definition.symbol] = definition
         }
+        return bySymbol
+    }
 
-        var postfixBySymbol: [String: PostfixOperatorDefinition] = [:]
-        for definition in postfixOperators {
+    private static func indexPostfixOperators(
+        _ operators: [PostfixOperatorDefinition]
+    ) throws -> [String: PostfixOperatorDefinition] {
+        var bySymbol: [String: PostfixOperatorDefinition] = [:]
+        for definition in operators {
             guard !definition.symbol.isEmpty else { throw MathFeatureSetError.emptyName }
             guard definition.bindingPower > 0 else {
                 throw MathFeatureSetError.invalidBindingPower(definition.symbol)
             }
-            guard postfixBySymbol[definition.symbol] == nil else {
+            guard bySymbol[definition.symbol] == nil else {
                 throw MathFeatureSetError.duplicatePostfixOperator(definition.symbol)
             }
-            postfixBySymbol[definition.symbol] = definition
+            bySymbol[definition.symbol] = definition
         }
+        return bySymbol
+    }
 
-        var infixBySymbol: [String: InfixOperatorDefinition] = [:]
-        for definition in infixOperators {
+    private static func indexInfixOperators(
+        _ operators: [InfixOperatorDefinition]
+    ) throws -> [String: InfixOperatorDefinition] {
+        var bySymbol: [String: InfixOperatorDefinition] = [:]
+        for definition in operators {
             guard !definition.symbol.isEmpty else { throw MathFeatureSetError.emptyName }
             guard definition.bindingPower > 0 else {
                 throw MathFeatureSetError.invalidBindingPower(definition.symbol)
             }
-            guard infixBySymbol[definition.symbol] == nil else {
+            guard bySymbol[definition.symbol] == nil else {
                 throw MathFeatureSetError.duplicateInfixOperator(definition.symbol)
             }
-            infixBySymbol[definition.symbol] = definition
+            bySymbol[definition.symbol] = definition
         }
-
-        self.constants = constants
-        self.functions = functions
-        self.prefixOperators = prefixOperators
-        self.postfixOperators = postfixOperators
-        self.infixOperators = infixOperators
-        self.constantIndex = constantsByName
-        self.functionIndex = functionOverloads
-        self.prefixIndex = prefixBySymbol
-        self.postfixIndex = postfixBySymbol
-        self.infixIndex = infixBySymbol
-
-        self.operatorSymbols = Set(
-            prefixBySymbol.keys
-                .map { $0 }
-                + postfixBySymbol.keys.map { $0 }
-                + infixBySymbol.keys.map { $0 }
-        )
-        .sorted { lhs, rhs in
-            if lhs.count != rhs.count { return lhs.count > rhs.count }
-            return lhs < rhs
-        }
+        return bySymbol
     }
 
     func constant(named rawName: String) -> Double? {

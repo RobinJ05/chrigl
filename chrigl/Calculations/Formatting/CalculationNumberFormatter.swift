@@ -7,10 +7,6 @@ nonisolated struct CalculationNumberFormatter: Sendable {
 
     let locale: CalculationLocale
 
-    init(locale: CalculationLocale) {
-        self.locale = locale
-    }
-
     func format(_ value: Double) -> CalculationValue {
         guard value.isFinite else {
             return CalculationValue(displayText: "—", copyText: "")

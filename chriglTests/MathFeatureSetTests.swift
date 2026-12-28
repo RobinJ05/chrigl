@@ -68,7 +68,7 @@ final class MathFeatureSetTests: XCTestCase {
         XCTAssertThrowsError(
             try MathFeatureSet(constants: [
                 ConstantDefinition(name: "x", value: 1),
-                ConstantDefinition(name: "X", value: 2),
+                ConstantDefinition(name: "X", value: 2)
             ])
         ) { error in
             XCTAssertEqual(error as? MathFeatureSetError, .duplicateConstant("x"))
@@ -79,7 +79,7 @@ final class MathFeatureSetTests: XCTestCase {
         XCTAssertThrowsError(
             try MathFeatureSet(functions: [
                 .unary("double") { MathSupport.finite($0 * 2) },
-                .unary("DOUBLE") { MathSupport.finite($0 * 3) },
+                .unary("DOUBLE") { MathSupport.finite($0 * 3) }
             ])
         ) { error in
             XCTAssertEqual(error as? MathFeatureSetError, .ambiguousFunctionOverload("double"))

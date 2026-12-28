@@ -1,0 +1,25 @@
+# SwiftLint baseline for chrigl.
+#
+# These thresholds record the sizes the codebase already accepts rather than
+# SwiftLint's defaults, so real regressions stand out. Tighten a limit only when
+# the surrounding code is brought under it too.
+
+included:
+  - chrigl
+  - chriglTests
+
+line_length:
+  warning: 120
+  error: 140
+
+function_body_length:
+  warning: 60
+  error: 80
+
+file_length:
+  warning: 650
+  error: 800
+
+type_body_length:
+  warning: 300
+  error: 400

@@ -22,7 +22,7 @@ nonisolated enum Trigonometry {
         },
         .unary("atan") { value in
             MathSupport.finite(atan(value))
-        },
+        }
     ]
 
     private static func sine(_ radians: Double) -> MathResult {

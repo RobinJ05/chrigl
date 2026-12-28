@@ -63,7 +63,7 @@ final class ApplicationCatalogTests: XCTestCase {
         let launcher = FakeLauncher()
         let catalog = ApplicationCatalog(
             scanner: ApplicationScanner(sources: [
-                .bundle(finderURL, expectedBundleIdentifier: "com.apple.finder", aliases: []),
+                .bundle(finderURL, expectedBundleIdentifier: "com.apple.finder", aliases: [])
             ]),
             cache: ApplicationCache(fileURL: directory.appendingPathComponent("cache.json")),
             historyStore: LaunchHistoryStore(fileURL: directory.appendingPathComponent("history.json")),

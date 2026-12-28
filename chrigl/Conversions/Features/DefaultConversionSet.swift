@@ -8,10 +8,10 @@ nonisolated extension ConversionSet {
                 domains: [
                     AngleConversions.domain,
                     TemperatureConversions.domain,
-                    TimeConversions.domain,
+                    TimeConversions.domain
                 ],
                 rules: [
-                    ColorConversionRule(),
+                    ColorConversionRule()
                 ]
             )
         } catch {

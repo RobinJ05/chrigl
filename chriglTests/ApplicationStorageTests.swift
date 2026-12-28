@@ -9,7 +9,7 @@ final class ApplicationStorageTests: XCTestCase {
         let cache = ApplicationCache(fileURL: directory.appendingPathComponent("cache.json"))
         let applications = [
             ApplicationTestSupport.makeRecord("Safari", bundleIdentifier: "com.example.safari"),
-            ApplicationTestSupport.makeRecord("Notes", bundleIdentifier: "com.example.notes"),
+            ApplicationTestSupport.makeRecord("Notes", bundleIdentifier: "com.example.notes")
         ]
 
         try await cache.save(applications)
@@ -36,7 +36,7 @@ final class ApplicationStorageTests: XCTestCase {
         let historyStore = LaunchHistoryStore(fileURL: directory.appendingPathComponent("history.json"))
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let history = [
-            "com.example.safari": LaunchHistoryEntry(launchCount: 4, lastLaunched: date),
+            "com.example.safari": LaunchHistoryEntry(launchCount: 4, lastLaunched: date)
         ]
 
         try await historyStore.save(history)

@@ -11,7 +11,7 @@ final class MathLexerTests: XCTestCase {
             .number(2.5),
             .operatorSymbol("+"),
             .number(1.5),
-            .end,
+            .end
         ])
     }
 
@@ -26,7 +26,7 @@ final class MathLexerTests: XCTestCase {
             .argumentSeparator,
             .number(2.5),
             .rightParen,
-            .end,
+            .end
         ])
     }
 
@@ -38,7 +38,7 @@ final class MathLexerTests: XCTestCase {
         XCTAssertEqual(try lexer.tokenize("2e").map(\.kind), [
             .number(2),
             .identifier("e"),
-            .end,
+            .end
         ])
     }
 

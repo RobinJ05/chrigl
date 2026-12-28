@@ -24,13 +24,22 @@ nonisolated struct ColorConversionRule: ConversionRule {
         return .notRecognized
     }
 
-    private static func hexComponents(
-        _ text: String
-    ) -> (red: Int, green: Int, blue: Int)? {
+    /// 8-bit RGB components used to format and display a parsed colour.
+    private struct RGB {
+        let red: Int
+        let green: Int
+        let blue: Int
+    }
+
+    private static func hexComponents(_ text: String) -> RGB? {
         guard text.allSatisfy(\.isHexDigit) else { return nil }
         if text.count == 6 {
             guard let value = Int(text, radix: 16) else { return nil }
-            return ((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF)
+            return RGB(
+                red: (value >> 16) & 0xFF,
+                green: (value >> 8) & 0xFF,
+                blue: value & 0xFF
+            )
         }
         if text.count == 3 {
             let characters = Array(text)
@@ -40,9 +49,7 @@ nonisolated struct ColorConversionRule: ConversionRule {
         return nil
     }
 
-    private static func rgbFunctionComponents(
-        _ text: String
-    ) -> (red: Int, green: Int, blue: Int)? {
+    private static func rgbFunctionComponents(_ text: String) -> RGB? {
         guard let open = text.firstIndex(of: "("),
               let close = text.lastIndex(of: ")"),
               close == text.index(before: text.endIndex)
@@ -64,12 +71,10 @@ nonisolated struct ColorConversionRule: ConversionRule {
             }
             values.append(value)
         }
-        return (values[0], values[1], values[2])
+        return RGB(red: values[0], green: values[1], blue: values[2])
     }
 
-    private static func rgbResult(
-        _ components: (red: Int, green: Int, blue: Int)
-    ) -> ConversionValue {
+    private static func rgbResult(_ components: RGB) -> ConversionValue {
         let text = "rgb(\(components.red), \(components.green), \(components.blue))"
         return ConversionValue(
             displayText: text,
@@ -78,9 +83,7 @@ nonisolated struct ColorConversionRule: ConversionRule {
         )
     }
 
-    private static func hexResult(
-        _ components: (red: Int, green: Int, blue: Int)
-    ) -> ConversionValue {
+    private static func hexResult(_ components: RGB) -> ConversionValue {
         let text = String(
             format: "#%02X%02X%02X",
             components.red,
@@ -94,9 +97,7 @@ nonisolated struct ColorConversionRule: ConversionRule {
         )
     }
 
-    private static func swatch(
-        _ components: (red: Int, green: Int, blue: Int)
-    ) -> ColorSwatch {
+    private static func swatch(_ components: RGB) -> ColorSwatch {
         ColorSwatch(
             red: Double(components.red) / 255,
             green: Double(components.green) / 255,

@@ -21,7 +21,7 @@ nonisolated enum CuratedApplications {
                 isDirectory: true
             ),
             aliases: []
-        ),
+        )
     ]
 }
 

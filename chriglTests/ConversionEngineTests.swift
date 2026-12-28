@@ -82,7 +82,11 @@ final class ConversionEngineTests: XCTestCase {
         ConversionTestSupport.assertResult("(1+2) hours in minutes", copy: "180 minutes")
         ConversionTestSupport.assertResult("-2 days in hours", copy: "-48 hours")
         ConversionTestSupport.assertResult("1/2 day in hours", copy: "12 hours")
-        ConversionTestSupport.assertResult("1,5 hours in minutes", copy: "90 minutes", locale: ConversionTestSupport.german)
+        ConversionTestSupport.assertResult(
+            "1,5 hours in minutes",
+            copy: "90 minutes",
+            locale: ConversionTestSupport.german
+        )
     }
 
     func testColorConversions() {
@@ -159,7 +163,7 @@ nonisolated enum CustomLengthConversions {
                 label: .counted(singular: "foot", plural: "feet"),
                 toBase: { $0 * 0.3048 },
                 fromBase: { $0 / 0.3048 }
-            ),
+            )
         ],
         preferredTarget: { source, _, units in units.first { $0.id != source.id } }
     )
@@ -195,7 +199,7 @@ final class ConversionSetModularityTests: XCTestCase {
                         label: .fixed(symbol: alias, attached: false),
                         toBase: { $0 },
                         fromBase: { $0 }
-                    ),
+                    )
                 ],
                 preferredTarget: { _, _, _ in nil }
             )
@@ -218,7 +222,7 @@ final class ConversionSetModularityTests: XCTestCase {
                         id: "empty",
                         units: [],
                         preferredTarget: { _, _, _ in nil }
-                    ),
+                    )
                 ]
             )
         )

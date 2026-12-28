@@ -446,7 +446,7 @@ private enum LauncherPreviewData {
         ("Music", "com.apple.Music"),
         ("Notes", "com.apple.Notes"),
         ("Photos", "com.apple.Photos"),
-        ("Reminders", "com.apple.reminders"),
+        ("Reminders", "com.apple.reminders")
     ].map { name, bundleIdentifier in
         InstalledApplication(
             bundleURL: URL(fileURLWithPath: "/System/Applications/\(name).app", isDirectory: true),

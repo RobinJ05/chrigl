@@ -24,7 +24,10 @@ final class ApplicationScannerTests: XCTestCase {
 
         let rootResult = try XCTUnwrap(result.first)
         XCTAssertNil(rootResult.failureDescription)
-        XCTAssertEqual(rootResult.applications?.map(\.bundleURL).sorted { $0.path < $1.path }, [safari, terminal].sorted { $0.path < $1.path })
+        XCTAssertEqual(
+            rootResult.applications?.map(\.bundleURL).sorted { $0.path < $1.path },
+            [safari, terminal].sorted { $0.path < $1.path }
+        )
         XCTAssertEqual(rootResult.applications?.first?.bundleIdentifier, "com.example.safari")
     }
 

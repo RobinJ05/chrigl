@@ -16,7 +16,7 @@ nonisolated enum StandardOperators {
             implementation: { value in
                 MathSupport.operatorResult(-value.number, isPercent: value.isPercent)
             }
-        ),
+        )
     ]
 
     static let infix: [InfixOperatorDefinition] = {
@@ -66,7 +66,7 @@ nonisolated enum StandardOperators {
                 bindingPower: OperatorBindingPower.power,
                 associativity: .right,
                 implementation: powerImplementation
-            ),
+            )
         ]
     }()
 
@@ -82,7 +82,7 @@ nonisolated enum StandardOperators {
             implementation: { value in
                 MathSupport.percent(value.number / 100)
             }
-        ),
+        )
     ]
 
     private static func add(_ lhs: MathValue, _ rhs: MathValue) -> OperatorResult {

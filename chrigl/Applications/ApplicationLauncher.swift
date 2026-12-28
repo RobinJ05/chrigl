@@ -8,6 +8,9 @@ protocol ApplicationOpening {
 /// Opens applications through Launch Services. This is the only type that launches apps.
 @MainActor
 struct ApplicationLauncher: ApplicationOpening {
+    // Required for `ApplicationCatalog(launcher:)`'s default argument to be
+    // evaluated in nonisolated contexts; SwiftLint cannot see that need.
+    // swiftlint:disable:next unneeded_synthesized_initializer
     nonisolated init() {}
 
     func open(_ application: InstalledApplication) async throws {

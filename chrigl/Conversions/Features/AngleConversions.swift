@@ -18,7 +18,7 @@ nonisolated enum AngleConversions {
                 label: .fixed(symbol: "rad", attached: false),
                 toBase: { $0 },
                 fromBase: { $0 }
-            ),
+            )
         ],
         preferredTarget: { source, _, units in
             units.first { $0.id != source.id }

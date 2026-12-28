@@ -7,7 +7,7 @@ final class CuratedApplicationsTests: XCTestCase {
         let identifiers = Set(CuratedApplications.all.map(\.bundleIdentifier))
 
         XCTAssertEqual(identifiers, [
-            "com.apple.finder",
+            "com.apple.finder"
         ])
         XCTAssertEqual(CuratedApplications.all.count, identifiers.count)
     }

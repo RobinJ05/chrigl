@@ -147,13 +147,13 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
         let topY = visibleFrame.maxY - topInset
         let clampedHeight = min(height, visibleFrame.height)
         let width = min(Metrics.panelWidth, visibleFrame.width)
-        let x = min(
+        let originX = min(
             max(visibleFrame.midX - width / 2, visibleFrame.minX),
             visibleFrame.maxX - width
         )
 
         setPanelFrame(
-            NSRect(x: x, y: topY - clampedHeight, width: width, height: clampedHeight)
+            NSRect(x: originX, y: topY - clampedHeight, width: width, height: clampedHeight)
         )
     }
 

@@ -142,7 +142,12 @@ final class MathEngineTests: XCTestCase {
         MathTestSupport.assertResult("1000 + 0", copy: "1000", display: "1.000", locale: MathTestSupport.german)
         MathTestSupport.assertResult("1 / 4", copy: "0.25", display: "0,25", locale: MathTestSupport.german)
         MathTestSupport.assertResult("log(8; 2)", copy: "3", display: "3", locale: MathTestSupport.german)
-        MathTestSupport.assertResult("1 / 3", copy: "0.333333333333", display: "0,333333333333", locale: MathTestSupport.german)
+        MathTestSupport.assertResult(
+            "1 / 3",
+            copy: "0.333333333333",
+            display: "0,333333333333",
+            locale: MathTestSupport.german
+        )
         MathTestSupport.assertResult("1,5e-5 + 0", copy: "1.5e-5", display: "1,5e-5", locale: MathTestSupport.german)
 
         MathTestSupport.assertNotCalculation("log(8, 2)", locale: MathTestSupport.german)

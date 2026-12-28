@@ -25,7 +25,7 @@ nonisolated enum TemperatureConversions {
                 label: .fixed(symbol: "K", attached: false),
                 toBase: { $0 },
                 fromBase: { $0 }
-            ),
+            )
         ],
         preferredTarget: { source, _, units in
             switch source.id {
