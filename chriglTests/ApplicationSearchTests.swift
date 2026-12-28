@@ -122,39 +122,44 @@ final class ApplicationSearchTests: XCTestCase {
         XCTAssertEqual(snapshot.search("", history: history, now: now).map(\.displayName), ["Beta", "Alpha"])
     }
 
-    func testCuratedSystemApplicationsAreSearchable() {
+    func testFinderIsSearchable() {
         let finder = ApplicationTestSupport.makeRecord(
             "Finder",
             bundleIdentifier: "com.apple.finder"
         )
-        let activityMonitor = ApplicationTestSupport.makeRecord(
-            "Activity Monitor",
-            bundleIdentifier: "com.apple.ActivityMonitor"
-        )
-        let screenSharing = ApplicationTestSupport.makeRecord(
-            "Screen Sharing",
-            bundleIdentifier: "com.apple.ScreenSharing"
-        )
-        let systemSettings = ApplicationTestSupport.makeRecord(
-            "System Settings",
-            aliases: ["System Preferences"],
-            bundleIdentifier: "com.apple.systempreferences"
-        )
-        let snapshot = ApplicationSnapshot(applications: [
-            finder,
-            activityMonitor,
-            screenSharing,
-            systemSettings,
-        ])
+        let snapshot = ApplicationSnapshot(applications: [finder])
 
         XCTAssertEqual(snapshot.search("finder", now: now).first?.bundleIdentifier, "com.apple.finder")
         XCTAssertEqual(snapshot.search("fndr", now: now).first?.bundleIdentifier, "com.apple.finder")
-        XCTAssertEqual(snapshot.search("activity", now: now).first?.bundleIdentifier, "com.apple.ActivityMonitor")
-        XCTAssertEqual(snapshot.search("monitor", now: now).first?.bundleIdentifier, "com.apple.ActivityMonitor")
-        XCTAssertEqual(snapshot.search("screen sharing", now: now).first?.bundleIdentifier, "com.apple.ScreenSharing")
-        XCTAssertEqual(snapshot.search("sharing", now: now).first?.bundleIdentifier, "com.apple.ScreenSharing")
+    }
+
+    func testSystemApplicationsAreSearchable() {
+        let terminal = ApplicationTestSupport.makeRecord(
+            "Terminal",
+            path: "/System/Applications/Utilities/Terminal.app",
+            bundleIdentifier: "com.apple.Terminal"
+        )
+        let digitalColorMeter = ApplicationTestSupport.makeRecord(
+            "Digital Color Meter",
+            path: "/System/Applications/Utilities/Digital Color Meter.app",
+            bundleIdentifier: "com.apple.DigitalColorMeter"
+        )
+        let systemSettings = ApplicationTestSupport.makeRecord(
+            "System Settings",
+            path: "/System/Applications/System Settings.app",
+            bundleIdentifier: "com.apple.systempreferences"
+        )
+        let snapshot = ApplicationSnapshot(applications: [
+            terminal,
+            digitalColorMeter,
+            systemSettings,
+        ])
+
+        XCTAssertEqual(snapshot.search("terminal", now: now).first?.bundleIdentifier, "com.apple.Terminal")
+        XCTAssertEqual(snapshot.search("tmnl", now: now).first?.bundleIdentifier, "com.apple.Terminal")
+        XCTAssertEqual(snapshot.search("digital color", now: now).first?.bundleIdentifier, "com.apple.DigitalColorMeter")
+        XCTAssertEqual(snapshot.search("color meter", now: now).first?.bundleIdentifier, "com.apple.DigitalColorMeter")
         XCTAssertEqual(snapshot.search("settings", now: now).first?.bundleIdentifier, "com.apple.systempreferences")
-        XCTAssertEqual(snapshot.search("preferences", now: now).first?.bundleIdentifier, "com.apple.systempreferences")
     }
 
     func testLimitIsRespected() {

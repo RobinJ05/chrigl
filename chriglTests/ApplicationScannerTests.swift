@@ -124,6 +124,7 @@ final class ApplicationScannerTests: XCTestCase {
     func testDefaultDirectorySourcesUseTheRealUserApplicationsFolder() throws {
         let locations = ApplicationScanner.defaultDirectorySources.map(\.location.path)
         XCTAssertTrue(locations.contains("/Applications"))
+        XCTAssertTrue(locations.contains("/System/Applications"))
 
         let passwordEntry = try XCTUnwrap(getpwuid(getuid()))
         let homePath = String(cString: try XCTUnwrap(passwordEntry.pointee.pw_dir))
@@ -153,14 +154,14 @@ final class ApplicationScannerTests: XCTestCase {
         let source = ApplicationSource.bundle(
             settings,
             expectedBundleIdentifier: "com.apple.systempreferences",
-            aliases: ["System Preferences"]
+            aliases: ["Settings"]
         )
         let results = try await ApplicationScanner(sources: [source]).scan()
         let applications = try XCTUnwrap(results.first?.applications)
 
         XCTAssertEqual(applications.count, 1)
         XCTAssertEqual(applications.first?.displayName, "System Settings")
-        XCTAssertTrue(applications.first?.searchableNames.contains("System Preferences") == true)
+        XCTAssertTrue(applications.first?.searchableNames.contains("Settings") == true)
         XCTAssertNil(results.first?.failureDescription)
     }
 

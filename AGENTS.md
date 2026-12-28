@@ -66,8 +66,7 @@ xcodebuild test -scheme chrigl -destination 'platform=macOS'
 - `chrigl/Launcher/` — `LauncherPanel` (AppKit panel + Cmd+C interception), `LauncherSurface` (SwiftUI presentation),
   `LauncherView` (catalog/calculation routing and navigation), `LauncherNavigationState`, `LauncherSession`
   (clipboard/copy state).
-- `chrigl/Applications/` — application sources, scanner, curated system apps (`Finder`, `Activity Monitor`,
-  `Screen Sharing`, `System Settings`), search index, cache, launch history, and `NSWorkspace` launcher.
+- `chrigl/Applications/` — application sources, scanner, curated system apps (`Finder`), search index, cache, launch history, and `NSWorkspace` launcher.
 - `chrigl/Calculations/` — pure calculation engine, feature packs, locale formatting. See
   [`docs/calculations.md`](docs/calculations.md) before changing math.
 - `chrigl/Conversions/` — pure conversion engine, unit domains, special rules (colour),

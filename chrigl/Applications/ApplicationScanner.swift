@@ -26,7 +26,9 @@ actor ApplicationScanner {
     /// The user-facing Applications folders, without curated system applications.
     static var defaultDirectorySources: [ApplicationSource] {
         let fileManager = FileManager.default
-        var roots: [URL] = []
+        var roots: [URL] = [
+            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
+        ]
 
         if let local = fileManager.urls(for: .applicationDirectory, in: .localDomainMask).first {
             roots.append(local)

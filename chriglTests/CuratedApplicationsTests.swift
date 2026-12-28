@@ -8,9 +8,6 @@ final class CuratedApplicationsTests: XCTestCase {
 
         XCTAssertEqual(identifiers, [
             "com.apple.finder",
-            "com.apple.ActivityMonitor",
-            "com.apple.ScreenSharing",
-            "com.apple.systempreferences",
         ])
         XCTAssertEqual(CuratedApplications.all.count, identifiers.count)
     }

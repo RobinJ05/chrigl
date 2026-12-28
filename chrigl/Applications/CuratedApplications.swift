@@ -22,30 +22,6 @@ nonisolated enum CuratedApplications {
             ),
             aliases: []
         ),
-        CuratedApplication(
-            bundleIdentifier: "com.apple.ActivityMonitor",
-            fallbackURL: URL(
-                fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app",
-                isDirectory: true
-            ),
-            aliases: []
-        ),
-        CuratedApplication(
-            bundleIdentifier: "com.apple.ScreenSharing",
-            fallbackURL: URL(
-                fileURLWithPath: "/System/Applications/Utilities/Screen Sharing.app",
-                isDirectory: true
-            ),
-            aliases: []
-        ),
-        CuratedApplication(
-            bundleIdentifier: "com.apple.systempreferences",
-            fallbackURL: URL(
-                fileURLWithPath: "/System/Applications/System Settings.app",
-                isDirectory: true
-            ),
-            aliases: ["System Preferences"]
-        ),
     ]
 }
 
