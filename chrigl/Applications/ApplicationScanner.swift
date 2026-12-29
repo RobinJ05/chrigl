@@ -18,9 +18,14 @@ actor ApplicationScanner {
     }
 
     private let sources: [ApplicationSource]
+    private let beforeScan: (@Sendable () async -> Void)?
 
-    init(sources: [ApplicationSource] = ApplicationScanner.defaultDirectorySources) {
+    init(
+        sources: [ApplicationSource] = ApplicationScanner.defaultDirectorySources,
+        beforeScan: (@Sendable () async -> Void)? = nil
+    ) {
         self.sources = ApplicationScanner.canonicalSources(sources)
+        self.beforeScan = beforeScan
     }
 
     /// The user-facing Applications folders, without curated system applications.
@@ -52,7 +57,11 @@ actor ApplicationScanner {
     }
 
     /// Scans every configured source. Cancellation stops the scan without publishing a partial result.
-    func scan() throws -> [ApplicationSourceScan] {
+    func scan() async throws -> [ApplicationSourceScan] {
+        if let beforeScan {
+            await beforeScan()
+        }
+
         var results: [ApplicationSourceScan] = []
 
         for source in sources {

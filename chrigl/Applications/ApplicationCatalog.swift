@@ -14,25 +14,22 @@ final class ApplicationCatalog {
     private let cache: ApplicationCache
     private let historyStore: LaunchHistoryStore
     private let launcher: any ApplicationOpening
-    private let staleInterval: TimeInterval
 
     private var didLoadCache = false
     private var cacheLoadTask: Task<Void, Never>?
-    private var lastScanAttempt: Date?
+    private var needsScan = true
 
     init(
         scanner: ApplicationScanner? = nil,
         cache: ApplicationCache = ApplicationCache(),
         historyStore: LaunchHistoryStore = LaunchHistoryStore(),
-        launcher: any ApplicationOpening = ApplicationLauncher(),
-        staleInterval: TimeInterval = 5 * 60
+        launcher: any ApplicationOpening = ApplicationLauncher()
     ) {
         self.snapshot = ApplicationSnapshot(applications: [], generatedAt: .distantPast)
         self.scanner = scanner ?? ApplicationScanner(sources: Self.defaultSources())
         self.cache = cache
         self.historyStore = historyStore
         self.launcher = launcher
-        self.staleInterval = staleInterval
     }
 
     private static func defaultSources() -> [ApplicationSource] {
@@ -41,9 +38,12 @@ final class ApplicationCatalog {
 
     /// Call at startup and whenever the launcher is about to be shown.
     ///
-    /// Cached data is presented immediately. A background scan starts on the first
-    /// presentation and after the snapshot becomes stale.
+    /// Cached data is presented immediately. Every presentation asks for a fresh
+    /// scan so an application installed since the last one is picked up. A
+    /// presentation landing while a scan is running is remembered and rescanned
+    /// once the in-flight scan finishes.
     func prepareForPresentation() async {
+        needsScan = true
         await loadCacheIfNeeded()
         await refresh()
     }
@@ -78,33 +78,41 @@ final class ApplicationCatalog {
     }
 
     /// Refreshes the catalog unless a scan is already running.
+    ///
+    /// A scan runs whenever one was requested since the previous scan. A request
+    /// that arrives mid-scan is not dropped: the scan loop repeats so the newest
+    /// snapshot reflects the request.
     func refresh(force: Bool = false) async {
-        let attemptDate = Date()
-        if !force, let lastScanAttempt, attemptDate.timeIntervalSince(lastScanAttempt) < staleInterval {
-            return
+        if force {
+            needsScan = true
         }
         guard !isRefreshing else { return }
+        guard needsScan else { return }
 
         isRefreshing = true
-        lastScanAttempt = attemptDate
         defer { isRefreshing = false }
 
-        do {
-            let results = try await scanner.scan()
-            let applications = mergedApplications(from: results)
+        repeat {
+            needsScan = false
 
-            lastScanFailures = results.compactMap { result in
-                guard let failure = result.failureDescription else { return nil }
-                return "\(result.source.location.path): \(failure)"
+            do {
+                let results = try await scanner.scan()
+                let applications = mergedApplications(from: results)
+
+                lastScanFailures = results.compactMap { result in
+                    guard let failure = result.failureDescription else { return nil }
+                    return "\(result.source.location.path): \(failure)"
+                }
+
+                snapshot = ApplicationSnapshot(applications: applications, generatedAt: Date())
+                try? await cache.save(applications)
+            } catch is CancellationError {
+                // Keep the previous snapshot when the process cancels an in-flight scan.
+                needsScan = true
+            } catch {
+                lastScanFailures = [error.localizedDescription]
             }
-
-            snapshot = ApplicationSnapshot(applications: applications, generatedAt: Date())
-            try? await cache.save(applications)
-        } catch is CancellationError {
-            // Keep the previous snapshot when the process cancels an in-flight scan.
-        } catch {
-            lastScanFailures = [error.localizedDescription]
-        }
+        } while needsScan
     }
 
     /// Runs synchronously against the current immutable snapshot. Safe to call from a view body.
