@@ -7,19 +7,21 @@ enum LauncherStyle {
 }
 
 /// Pure presentation of the launcher's content: a search field and either a
-/// keyboard-navigable list of applications, a calculation result, or a
-/// calculation error, drawn on the panel's glass backing.
+/// keyboard-navigable list of apps, settings, or the first-run prompt, a
+/// calculation result, or a conversion, drawn on the panel's glass backing.
 struct LauncherSurface: View {
     @Binding var query: String
     let content: LauncherContent
+    let list: LauncherList
     let selectedIndex: Int?
     let isRefreshing: Bool
     let copied: Bool
+    let loginSetting: LoginSettingValues
     let onMove: (Int) -> Void
     let onSelect: (Int) -> Void
-    let onActivate: (InstalledApplication) -> Void
+    let onActivate: (LauncherRow) -> Void
     let onSubmit: () -> Void
-    let onDismiss: () -> Void
+    let onEscape: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFieldFocused: Bool
@@ -35,7 +37,7 @@ struct LauncherSurface: View {
         .background {
             GlassBackingView(cornerRadius: LauncherStyle.cornerRadius)
         }
-        .onExitCommand(perform: onDismiss)
+        .onExitCommand(perform: onEscape)
         .task {
             // Let the panel become key before the field claims first responder.
             await Task.yield()
@@ -43,11 +45,8 @@ struct LauncherSurface: View {
         }
     }
 
-    private var applications: [InstalledApplication] {
-        if case let .applications(applications) = content {
-            return applications
-        }
-        return []
+    private var rows: [LauncherRow] {
+        list.rows
     }
 
     // MARK: - Search
@@ -79,7 +78,7 @@ struct LauncherSurface: View {
                 return .handled
             }
             .onKeyPress(.escape) {
-                onDismiss()
+                onEscape()
                 return .handled
             }
 
@@ -120,10 +119,10 @@ struct LauncherSurface: View {
         }
     }
 
-    // MARK: - Application results
+    // MARK: - Results list
 
     @ViewBuilder private var listArea: some View {
-        if applications.isEmpty {
+        if rows.isEmpty && list.elements.isEmpty {
             if isRefreshing {
                 statusMessage {
                     HStack(spacing: 8) {
@@ -137,21 +136,36 @@ struct LauncherSurface: View {
                     Text("No results")
                 }
             }
+        } else if rows.isEmpty {
+            // Settings namespace with no matching command.
+            emptyListMessage
         } else {
             resultsList
         }
     }
 
+    private var emptyListMessage: some View {
+        statusMessage {
+            Text("No results")
+        }
+    }
+
     private var resultsList: some View {
-        let visibleRows = min(applications.count, maxVisibleRows)
+        let visibleRows = min(rows.count, maxVisibleRows)
         let listHeight = CGFloat(visibleRows) * LauncherMetrics.rowHeight
             + CGFloat(max(visibleRows - 1, 0)) * LauncherMetrics.rowSpacing
+            + listDecorationHeight(within: visibleRows)
 
         return ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: LauncherMetrics.rowSpacing) {
-                    ForEach(Array(applications.enumerated()), id: \.element.id) { index, application in
-                        row(for: application, at: index)
+                    ForEach(Array(list.elements.enumerated()), id: \.element.id) { _, element in
+                        switch element {
+                        case let .decoration(decoration):
+                            decorationView(decoration)
+                        case let .row(row):
+                            rowButton(for: row, at: index(of: row))
+                        }
                     }
                 }
                 .padding(.horizontal, LauncherMetrics.listInset)
@@ -163,28 +177,135 @@ struct LauncherSurface: View {
             .onChange(of: selectedIndex) { _, _ in
                 scrollToSelection(using: proxy)
             }
-            .onChange(of: applications) { _, _ in
+            .onChange(of: rows) { _, _ in
                 scrollToSelection(using: proxy)
             }
         }
     }
 
-    private func row(for application: InstalledApplication, at index: Int) -> some View {
+    private func index(of row: LauncherRow) -> Int? {
+        rows.firstIndex { $0.id == row.id }
+    }
+
+    @ViewBuilder private func decorationView(_ decoration: LauncherRowDecoration) -> some View {
+        switch decoration {
+        case let .sectionHeader(title):
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .frame(height: LauncherMetrics.headerHeight)
+                .accessibilityAddTraits(.isHeader)
+        case .divider:
+            Divider()
+                .padding(.horizontal, 12)
+                .padding(.vertical, LauncherMetrics.dividerInset)
+                .accessibilityHidden(true)
+        case let .card(card):
+            InfoCardView(card: card)
+        }
+    }
+
+    private struct InfoCardView: View {
+        let card: InfoCard
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(card.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Text(card.message)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.10))
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func listDecorationHeight(within visibleRows: Int) -> CGFloat {
+        guard visibleRows > 0 else { return 0 }
+        var height: CGFloat = 0
+        var seen = 0
+        for element in list.elements {
+            switch element {
+            case let .decoration(decoration):
+                switch decoration {
+                case .sectionHeader:
+                    height += LauncherMetrics.headerHeight + LauncherMetrics.rowSpacing
+                case .divider:
+                    height += LauncherMetrics.dividerHeight + 2 * LauncherMetrics.dividerInset
+                        + LauncherMetrics.rowSpacing
+                case .card:
+                    height += LauncherMetrics.cardHeight + LauncherMetrics.rowSpacing
+                }
+            case .row:
+                seen += 1
+                if seen == visibleRows { return height }
+            }
+        }
+        return height
+    }
+
+    private func rowButton(for row: LauncherRow, at index: Int?) -> some View {
         let isSelected = index == selectedIndex
 
         return Button {
-            onActivate(application)
+            onActivate(row)
         } label: {
-            LauncherRow(application: application, isSelected: isSelected, reduceMotion: reduceMotion)
+            rowLabel(for: row, isSelected: isSelected)
         }
         .buttonStyle(.plain)
         .focusable(false)
         .onContinuousHover { phase in
             // Only pointer movement selects; scrolling under a resting pointer does not.
-            guard case .active = phase, index != selectedIndex else { return }
+            guard case .active = phase, let index, index != selectedIndex else { return }
             onSelect(index)
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder private func rowLabel(for row: LauncherRow, isSelected: Bool) -> some View {
+        switch row.kind {
+        case let .application(application):
+            ApplicationRow(
+                application: application,
+                isSelected: isSelected,
+                reduceMotion: reduceMotion
+            )
+        case let .setting(command):
+            SettingsRow(
+                title: command.title,
+                caption: settingCaption(for: command),
+                captionColor: loginSetting.requiresApproval ? .accentColor : .secondary,
+                typeTag: row.type.tagTitle,
+                isSelected: isSelected,
+                reduceMotion: reduceMotion
+            )
+        case .setup:
+            SettingsRow(
+                title: LauncherListBuilder.setupTitle,
+                caption: LauncherListBuilder.setupSubtitle,
+                captionColor: .secondary,
+                typeTag: row.type.tagTitle,
+                isSelected: isSelected,
+                reduceMotion: reduceMotion
+            )
+        }
+    }
+
+    private func settingCaption(for command: SettingsCommand) -> String {
+        switch command {
+        case .launchAtLogin:
+            loginSetting.caption
+        }
     }
 
     // MARK: - Result rows
@@ -320,9 +441,20 @@ struct LauncherSurface: View {
 
     // MARK: - Scrolling
 
+    private func listElementIndex(forRowAt rowIndex: Int) -> Int {
+        var seen = 0
+        for (index, element) in list.elements.enumerated() {
+            if case .row = element {
+                if seen == rowIndex { return index }
+                seen += 1
+            }
+        }
+        return list.elements.count - 1
+    }
+
     private func scrollToSelection(using proxy: ScrollViewProxy) {
-        guard let selectedIndex, applications.indices.contains(selectedIndex) else { return }
-        let id = applications[selectedIndex].id
+        guard let selectedIndex, rows.indices.contains(selectedIndex) else { return }
+        let id = list.elements[listElementIndex(forRowAt: selectedIndex)].id
         if reduceMotion {
             proxy.scrollTo(id)
         } else {
@@ -390,18 +522,22 @@ private enum LauncherMetrics {
     static let calculationRowHeight: CGFloat = 58
     static let rowSpacing: CGFloat = 2
     static let listInset: CGFloat = 8
+    static let headerHeight: CGFloat = 22
+    static let dividerInset: CGFloat = 4
+    static let dividerHeight: CGFloat = 1
+    static let cardHeight: CGFloat = 58
     /// Bottom space below the scroll viewport, at least the corner radius so
     /// the scroll indicator never reaches the curved edge of the glass.
     static let listBottomClearance: CGFloat = LauncherStyle.cornerRadius + 4
 }
 
-private struct LauncherRow: View {
+private struct ApplicationRow: View {
     let application: InstalledApplication
     let isSelected: Bool
     let reduceMotion: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        LauncherRowChrome(isSelected: isSelected, reduceMotion: reduceMotion, typeTag: nil) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: application.bundleURL.path))
                 .resizable()
                 .interpolation(.high)
@@ -413,8 +549,62 @@ private struct LauncherRow: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+        }
+    }
+}
+
+private struct SettingsRow: View {
+    let title: String
+    let caption: String
+    let captionColor: Color
+    let typeTag: String?
+    let isSelected: Bool
+    let reduceMotion: Bool
+
+    var body: some View {
+        LauncherRowChrome(isSelected: isSelected, reduceMotion: reduceMotion, typeTag: typeTag) {
+            Image(systemName: "gearshape")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
+
+            Text(title)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
 
             Spacer(minLength: 8)
+
+            Text(caption)
+                .font(.system(size: 13))
+                .foregroundStyle(captionColor)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Shared row background, selection highlight, and return-key hint.
+private struct LauncherRowChrome<Content: View>: View {
+    let isSelected: Bool
+    let reduceMotion: Bool
+    let typeTag: String?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 8) {
+            content()
+
+            Spacer(minLength: 8)
+
+            if let typeTag {
+                Text(typeTag)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
 
             if isSelected {
                 Image(systemName: "return")
@@ -482,14 +672,20 @@ private struct LauncherPreviewStage<Content: View>: View {
         LauncherSurface(
             query: $query,
             content: .applications(Array(LauncherPreviewData.applications.prefix(4))),
+            list: LauncherListBuilder.idle(
+                query: "",
+                applications: Array(LauncherPreviewData.applications.prefix(4)),
+                hasEnteredSettings: true
+            ),
             selectedIndex: 0,
             isRefreshing: false,
             copied: false,
+            loginSetting: .disabled,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
             onSubmit: {},
-            onDismiss: {}
+            onEscape: {}
         )
     }
 }
@@ -500,14 +696,20 @@ private struct LauncherPreviewStage<Content: View>: View {
         LauncherSurface(
             query: $query,
             content: .applications(LauncherPreviewData.applications),
+            list: LauncherListBuilder.idle(
+                query: "",
+                applications: LauncherPreviewData.applications,
+                hasEnteredSettings: true
+            ),
             selectedIndex: 6,
             isRefreshing: false,
             copied: false,
+            loginSetting: .disabled,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
             onSubmit: {},
-            onDismiss: {}
+            onEscape: {}
         )
     }
 }
@@ -518,14 +720,20 @@ private struct LauncherPreviewStage<Content: View>: View {
         LauncherSurface(
             query: $query,
             content: .applications([]),
+            list: LauncherListBuilder.idle(
+                query: "",
+                applications: [],
+                hasEnteredSettings: true
+            ),
             selectedIndex: nil,
             isRefreshing: false,
             copied: false,
+            loginSetting: .disabled,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
             onSubmit: {},
-            onDismiss: {}
+            onEscape: {}
         )
     }
 }
@@ -536,14 +744,20 @@ private struct LauncherPreviewStage<Content: View>: View {
         LauncherSurface(
             query: $query,
             content: .applications([]),
+            list: LauncherListBuilder.idle(
+                query: "",
+                applications: [],
+                hasEnteredSettings: true
+            ),
             selectedIndex: nil,
             isRefreshing: true,
             copied: false,
+            loginSetting: .disabled,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
             onSubmit: {},
-            onDismiss: {}
+            onEscape: {}
         )
     }
 }
@@ -554,14 +768,16 @@ private struct LauncherPreviewStage<Content: View>: View {
         LauncherSurface(
             query: $query,
             content: .calculation(LauncherPreviewData.calculation),
+            list: LauncherList(),
             selectedIndex: nil,
             isRefreshing: false,
             copied: false,
+            loginSetting: .disabled,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
             onSubmit: {},
-            onDismiss: {}
+            onEscape: {}
         )
     }
 }
@@ -572,14 +788,16 @@ private struct LauncherPreviewStage<Content: View>: View {
         LauncherSurface(
             query: $query,
             content: .calculation(LauncherPreviewData.calculation),
+            list: LauncherList(),
             selectedIndex: nil,
             isRefreshing: false,
             copied: true,
+            loginSetting: .disabled,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
             onSubmit: {},
-            onDismiss: {}
+            onEscape: {}
         )
     }
 }
@@ -590,14 +808,63 @@ private struct LauncherPreviewStage<Content: View>: View {
         LauncherSurface(
             query: $query,
             content: .calculationFailure(.divisionByZero),
+            list: LauncherList(),
             selectedIndex: nil,
             isRefreshing: false,
             copied: false,
+            loginSetting: .disabled,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
             onSubmit: {},
-            onDismiss: {}
+            onEscape: {}
+        )
+    }
+}
+
+#Preview("Setup + apps") {
+    @Previewable @State var query = ""
+    LauncherPreviewStage {
+        LauncherSurface(
+            query: $query,
+            content: .applications(Array(LauncherPreviewData.applications.prefix(4))),
+            list: LauncherListBuilder.idle(
+                query: "",
+                applications: Array(LauncherPreviewData.applications.prefix(4)),
+                hasEnteredSettings: false
+            ),
+            selectedIndex: 0,
+            isRefreshing: false,
+            copied: false,
+            loginSetting: .disabled,
+            onMove: { _ in },
+            onSelect: { _ in },
+            onActivate: { _ in },
+            onSubmit: {},
+            onEscape: {}
+        )
+    }
+}
+
+#Preview("Settings") {
+    @Previewable @State var query = "/"
+    LauncherPreviewStage {
+        LauncherSurface(
+            query: $query,
+            content: .applications([]),
+            list: LauncherListBuilder.settings(
+                matching: SettingsCommand.allCases,
+                showsCard: true
+            ),
+            selectedIndex: 0,
+            isRefreshing: false,
+            copied: false,
+            loginSetting: .enabled,
+            onMove: { _ in },
+            onSelect: { _ in },
+            onActivate: { _ in },
+            onSubmit: {},
+            onEscape: {}
         )
     }
 }
@@ -608,14 +875,20 @@ private struct LauncherPreviewStage<Content: View>: View {
         LauncherSurface(
             query: $query,
             content: .applications(Array(LauncherPreviewData.applications.prefix(4))),
+            list: LauncherListBuilder.idle(
+                query: "",
+                applications: Array(LauncherPreviewData.applications.prefix(4)),
+                hasEnteredSettings: true
+            ),
             selectedIndex: 0,
             isRefreshing: false,
             copied: false,
+            loginSetting: .disabled,
             onMove: { _ in },
             onSelect: { _ in },
             onActivate: { _ in },
             onSubmit: {},
-            onDismiss: {}
+            onEscape: {}
         )
     }
     .preferredColorScheme(.dark)

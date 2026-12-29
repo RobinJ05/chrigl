@@ -9,6 +9,7 @@ struct LauncherView: View {
     let catalog: ApplicationCatalog
     let calculations: CalculationEngine
     let conversions: ConversionEngine
+    let settings: LauncherSettings
     let session: LauncherSession
     let onDismiss: () -> Void
     let onHeightChange: (CGFloat) -> Void
@@ -18,39 +19,64 @@ struct LauncherView: View {
 
     var body: some View {
         let presentation = presentation(for: query)
-        let applications = presentation.applications
+        let rows = presentation.list.rows
         let selectedIndex = LauncherSelection.resolvedIndex(
-            in: applications,
+            in: rows,
             selectedID: navigation.selectedID
         )
 
         LauncherSurface(
             query: $query,
             content: presentation.content,
+            list: presentation.list,
             selectedIndex: selectedIndex,
             isRefreshing: catalog.isRefreshing,
             copied: session.copied,
+            loginSetting: LoginSettingValues(
+                caption: settings.loginCaption,
+                requiresApproval: settings.requiresApproval
+            ),
             onMove: { delta in
-                navigation.move(in: applications, by: delta)
+                navigation.move(in: rows, by: delta)
             },
             onSelect: { index in
-                guard applications.indices.contains(index) else { return }
-                navigation.selectedID = applications[index].id
+                guard rows.indices.contains(index) else { return }
+                navigation.selectedID = rows[index].id
             },
-            onActivate: { application in
-                launch(application)
+            onActivate: { row in
+                activate(row)
             },
             onSubmit: {
                 activate(
                     content: presentation.content,
-                    applications: applications
+                    selectedRow: LauncherSelection.selectedRow(
+                        in: rows,
+                        selectedID: navigation.selectedID
+                    )
                 )
             },
-            onDismiss: onDismiss
+            onEscape: {
+                switch LauncherEscape.effect(for: query) {
+                case .clear:
+                    query = ""
+                case .dismiss:
+                    onDismiss()
+                }
+            }
         )
-        .onChange(of: query) { _, _ in
+        .onChange(of: query, initial: true) { _, _ in
             // New input always starts again at the first, automatically selected row.
             navigation.selectedID = nil
+        }
+        .onChange(of: presentation.list) { _, newList in
+            // Rows changed shape (for example the setup row retired after
+            // entering settings): do not carry a selection into the new list.
+            navigation.selectedID = nil
+            // The card rendered this frame; retire it so the next render no
+            // longer shows it.
+            if newList.elements.contains(.decoration(.card(LauncherListBuilder.infoCard))) {
+                Task { await settings.consumeInfoCard() }
+            }
         }
         .onChange(of: presentation.copyPayload, initial: true) { _, payload in
             session.setCopyPayload(payload)
@@ -64,59 +90,41 @@ struct LauncherView: View {
     }
 
     private func presentation(for query: String) -> LauncherPresentation {
-        switch conversions.evaluate(query) {
-        case let .result(value):
-            return LauncherPresentation(
-                content: .conversion(value),
-                applications: [],
-                copyPayload: value.copyText
-            )
-        case let .failure(failure):
-            return LauncherPresentation(
-                content: .conversionFailure(failure),
-                applications: [],
-                copyPayload: nil
-            )
-        case .notConversion:
-            break
-        }
+        LauncherPresentation.resolve(
+            query: query,
+            applications: catalog.search(query),
+            hasEnteredSettings: settings.hasEnteredSettings,
+            showsCard: settings.cardPending,
+            conversions: conversions,
+            calculations: calculations
+        )
+    }
 
-        switch calculations.evaluate(query) {
-        case .notCalculation:
-            let applications = catalog.search(query)
-            return LauncherPresentation(
-                content: .applications(applications),
-                applications: applications,
-                copyPayload: nil
-            )
-        case let .result(value):
-            return LauncherPresentation(
-                content: .calculation(value),
-                applications: [],
-                copyPayload: value.copyText
-            )
-        case let .failure(failure):
-            return LauncherPresentation(
-                content: .calculationFailure(failure),
-                applications: [],
-                copyPayload: nil
-            )
+    private func activate(_ row: LauncherRow) {
+        switch row.kind {
+        case let .application(application):
+            launch(application)
+
+        case .setup:
+            // Entering settings shows the settings list with its first-run
+            // card; the card's render consumes the pending flag.
+            query = "/"
+
+        case .setting(.launchAtLogin):
+            if settings.requiresApproval {
+                settings.openSystemSettingsLoginItems()
+            } else {
+                Task { await settings.setEnabled(!settings.isEnabled) }
+            }
         }
     }
 
-    private func activate(
-        content: LauncherContent,
-        applications: [InstalledApplication]
-    ) {
+    private func activate(content: LauncherContent, selectedRow: LauncherRow?) {
         switch content {
         case .applications:
-            guard let application = LauncherSelection.selectedApplication(
-                in: applications,
-                selectedID: navigation.selectedID
-            ) else {
-                return
+            if let selectedRow {
+                activate(selectedRow)
             }
-            launch(application)
 
         case let .calculation(value):
             session.copy(value.copyText)
@@ -139,69 +147,63 @@ struct LauncherView: View {
     }
 }
 
-private struct LauncherPresentation {
-    let content: LauncherContent
-    let applications: [InstalledApplication]
-    let copyPayload: String?
-}
-
 /// Owns the keyboard cursor. Keeping it in an observable reference type means
 /// a burst of repeat-key events always reads the latest selection, even before
 /// SwiftUI has rebuilt the view body between events.
 @MainActor
 @Observable
 final class LauncherNavigationState {
-    var selectedID: InstalledApplication.ID?
+    var selectedID: LauncherRowID?
 
-    func move(in results: [InstalledApplication], by delta: Int) {
+    func move(in rows: [LauncherRow], by delta: Int) {
         guard let nextIndex = LauncherSelection.indexAfterMoving(
-            in: results,
+            in: rows,
             selectedID: selectedID,
             by: delta
         ) else {
             return
         }
-        selectedID = results[nextIndex].id
+        selectedID = rows[nextIndex].id
     }
 }
 
 /// Resolves which row is selected. An explicit selection survives result
-/// updates while its application is still listed; otherwise the first row wins.
+/// updates while its row is still listed; otherwise the first row wins.
 nonisolated enum LauncherSelection {
     static func resolvedIndex(
-        in results: [InstalledApplication],
-        selectedID: InstalledApplication.ID?
+        in rows: [LauncherRow],
+        selectedID: LauncherRowID?
     ) -> Int? {
-        guard !results.isEmpty else { return nil }
+        guard !rows.isEmpty else { return nil }
         guard let selectedID,
-              let index = results.firstIndex(where: { $0.id == selectedID })
+              let index = rows.firstIndex(where: { $0.id == selectedID })
         else {
             return 0
         }
         return index
     }
 
-    /// The application activation should launch: the explicitly selected one,
-    /// or the first row when there is no selection yet.
-    static func selectedApplication(
-        in results: [InstalledApplication],
-        selectedID: InstalledApplication.ID?
-    ) -> InstalledApplication? {
-        guard let index = resolvedIndex(in: results, selectedID: selectedID) else {
+    /// The row Enter acts on: the explicitly selected one, or the first row
+    /// when there is no selection yet.
+    static func selectedRow(
+        in rows: [LauncherRow],
+        selectedID: LauncherRowID?
+    ) -> LauncherRow? {
+        guard let index = resolvedIndex(in: rows, selectedID: selectedID) else {
             return nil
         }
-        return results[index]
+        return rows[index]
     }
 
     /// The row reached by moving from the current selection, clamped to the list.
     static func indexAfterMoving(
-        in results: [InstalledApplication],
-        selectedID: InstalledApplication.ID?,
+        in rows: [LauncherRow],
+        selectedID: LauncherRowID?,
         by delta: Int
     ) -> Int? {
-        guard let current = resolvedIndex(in: results, selectedID: selectedID) else {
+        guard let current = resolvedIndex(in: rows, selectedID: selectedID) else {
             return nil
         }
-        return min(max(current + delta, 0), results.count - 1)
+        return min(max(current + delta, 0), rows.count - 1)
     }
 }

@@ -66,6 +66,7 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
     private let catalog = ApplicationCatalog()
     private let calculator = CalculationEngine()
     private let conversions = ConversionEngine()
+    private let settings = LauncherSettings()
     private let session = LauncherSession()
     private var isShown = false
     private var contentHeight = Metrics.minimumHeight
@@ -95,6 +96,7 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
             catalog: catalog,
             calculations: calculator,
             conversions: conversions,
+            settings: settings,
             session: session,
             onDismiss: { [weak self] in self?.hide() },
             onHeightChange: { [weak self] height in self?.contentHeightDidChange(height) }
@@ -112,6 +114,7 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
         }
 
         Task { await catalog.prepareForPresentation() }
+        Task { await settings.load() }
 
         panel.makeKeyAndOrderFront(nil)
     }

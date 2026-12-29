@@ -2,8 +2,8 @@ import XCTest
 @testable import chrigl
 
 final class LauncherSelectionTests: XCTestCase {
-    private let alpha = ApplicationTestSupport.makeRecord("Alpha")
-    private let beta = ApplicationTestSupport.makeRecord("Beta")
+    private let alpha = LauncherRow.application(ApplicationTestSupport.makeRecord("Alpha"))
+    private let beta = LauncherRow.application(ApplicationTestSupport.makeRecord("Beta"))
 
     func testEmptyResultsHaveNoSelection() {
         XCTAssertNil(LauncherSelection.resolvedIndex(in: [], selectedID: nil))
@@ -19,25 +19,25 @@ final class LauncherSelectionTests: XCTestCase {
     }
 
     func testStaleSelectionFallsBackToFirstRow() {
-        let gamma = ApplicationTestSupport.makeRecord("Gamma")
+        let gamma = LauncherRow.application(ApplicationTestSupport.makeRecord("Gamma"))
         XCTAssertEqual(LauncherSelection.resolvedIndex(in: [alpha, beta], selectedID: gamma.id), 0)
     }
 
-    func testActivationUsesSelectedApplicationByID() {
+    func testActivationUsesSelectedRowByID() {
         XCTAssertEqual(
-            LauncherSelection.selectedApplication(in: [alpha, beta], selectedID: beta.id)?.id,
+            LauncherSelection.selectedRow(in: [alpha, beta], selectedID: beta.id)?.id,
             beta.id
         )
         XCTAssertEqual(
-            LauncherSelection.selectedApplication(in: [alpha, beta], selectedID: nil)?.id,
+            LauncherSelection.selectedRow(in: [alpha, beta], selectedID: nil)?.id,
             alpha.id
         )
-        XCTAssertNil(LauncherSelection.selectedApplication(in: [], selectedID: nil))
+        XCTAssertNil(LauncherSelection.selectedRow(in: [], selectedID: nil))
     }
 
     func testActivationFollowsSelectedAppWhenResultsReorder() {
         XCTAssertEqual(
-            LauncherSelection.selectedApplication(in: [beta, alpha], selectedID: beta.id)?.id,
+            LauncherSelection.selectedRow(in: [beta, alpha], selectedID: beta.id)?.id,
             beta.id
         )
     }
@@ -54,7 +54,7 @@ final class LauncherSelectionTests: XCTestCase {
     }
 
     func testMovingSelectionClampsAtBothEnds() {
-        let gamma = ApplicationTestSupport.makeRecord("Gamma")
+        let gamma = LauncherRow.application(ApplicationTestSupport.makeRecord("Gamma"))
         let results = [alpha, beta, gamma]
 
         XCTAssertEqual(
@@ -71,9 +71,47 @@ final class LauncherSelectionTests: XCTestCase {
         XCTAssertNil(LauncherSelection.indexAfterMoving(in: [], selectedID: nil, by: 1))
     }
 
+    func testSetupRowIsTheFirstSelectableRow() {
+        let setup = LauncherRow.setup()
+        let rows = [setup, alpha]
+
+        XCTAssertEqual(
+            LauncherSelection.selectedRow(in: rows, selectedID: nil)?.id,
+            setup.id
+        )
+        XCTAssertEqual(
+            LauncherSelection.selectedRow(in: rows, selectedID: nil)?.kind,
+            .setup
+        )
+    }
+
+    func testMovingFromSetupReachesTheFirstApplication() {
+        let setup = LauncherRow.setup()
+        let rows = [setup, alpha, beta]
+
+        XCTAssertEqual(
+            LauncherSelection.indexAfterMoving(in: rows, selectedID: nil, by: 1),
+            1
+        )
+        XCTAssertEqual(
+            LauncherSelection.indexAfterMoving(in: rows, selectedID: setup.id, by: 1),
+            1
+        )
+    }
+
+    func testSettingRowIDIsDistinctFromApplicationRows() {
+        let setting = LauncherRow.setting(.launchAtLogin)
+
+        XCTAssertNotEqual(setting.id, alpha.id)
+        XCTAssertEqual(
+            LauncherSelection.selectedRow(in: [setting, alpha], selectedID: setting.id)?.kind,
+            .setting(.launchAtLogin)
+        )
+    }
+
     @MainActor
     func testNavigationStateAdvancesAcrossConsecutiveMoves() {
-        let gamma = ApplicationTestSupport.makeRecord("Gamma")
+        let gamma = LauncherRow.application(ApplicationTestSupport.makeRecord("Gamma"))
         let results = [alpha, beta, gamma]
         let navigation = LauncherNavigationState()
 
