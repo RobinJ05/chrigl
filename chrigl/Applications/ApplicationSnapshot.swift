@@ -12,12 +12,8 @@ nonisolated struct ApplicationSnapshot: Sendable {
         self.entries = applications.map(ApplicationSearch.Entry.init(application:))
     }
 
-    /// Maximum number of recently launched apps shown for an empty query.
     static let recentLimit = 5
 
-    /// Returns ranked matches. An empty query shows only up to `recentLimit`
-    /// previously launched apps ranked by launch history, with no alphabetical
-    /// fallback.
     func search(
         _ query: String,
         history: [String: LaunchHistoryEntry] = [:],
